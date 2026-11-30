@@ -11,8 +11,8 @@ import type { Tab } from "../browser/types";
 import { carrySignInToWebKit, signInCarryOn } from "./engineSignIn";
 import { wantsPage } from "../tabs/tabPages";
 import { webviews } from "../../platform/webviews";
-import { withDeadline } from "../../lib/deadline";
 import { loadedPage, navigationOf } from "../tabs/pageSession";
+import { readUnsavedWork } from "../tabs/unsavedWork";
 
 export type EngineOffer = { site: string; host: string; keySystem: string; canRemember: boolean };
 
@@ -26,17 +26,9 @@ const siteWatches = new Map<string, () => void>();
 const SITE_MOVE_SPACING_MS = 10_000;
 const hostLabel = (site: string) => new URL(site).hostname.replace(/^www\./, "");
 
-const UNSAVED_WORK = `(() => {
-  const fields = Array.from(document.querySelectorAll("input:not([type=hidden]):not([type=password]):not([type=submit]):not([type=button]), textarea, select"));
-  const changed = (f) => f.type === "checkbox" || f.type === "radio" ? f.checked !== f.defaultChecked : f.tagName === "SELECT" ? Array.from(f.options).some((o) => o.selected !== o.defaultSelected) : f.value !== f.defaultValue;
-  const editing = document.activeElement && document.activeElement.isContentEditable;
-  post("result", JSON.stringify(fields.some(changed) || !!editing));
-})()`;
-
 async function hasUnsavedWork(tabId: string): Promise<boolean> {
   const web = webviews.get(tabId);
-  if (!web) return false;
-  return (await withDeadline(web.evaluate<boolean>(UNSAVED_WORK), 1500, null)) === true;
+  return !!web && (await readUnsavedWork(web)) === true;
 }
 
 export function setWebsiteEngine(url: string, engine: PageEngine | null) {

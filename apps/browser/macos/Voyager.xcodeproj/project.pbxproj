@@ -398,7 +398,7 @@
 				INFOPLIST_FILE = "$(VOYAGER_INFO_PLIST)";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.46;
+				MARKETING_VERSION = 0.2.47;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -436,7 +436,7 @@
 				INFOPLIST_FILE = "$(VOYAGER_INFO_PLIST)";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 0.2.46;
+				MARKETING_VERSION = 0.2.47;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

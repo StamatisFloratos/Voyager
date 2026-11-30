@@ -102,6 +102,10 @@ export function noteDeselectedTabs(s: BrowserState, ids: readonly string[], at =
   for (const id of ids) if (s.tabs[id]) deselectedAt.set(id, at);
 }
 
+export function lastUseInWindow(t: Tab): number {
+  return Math.max(t.lastActiveAt, t.restoredAt ?? 0, deselectedAt.get(t.id) ?? 0);
+}
+
 function inactivity(s: BrowserState, windowId: string) {
   const active = activeTabId(s, windowId);
   const grouped = new Set(Object.values(s.groups).flatMap((g) => g.tabIds));
@@ -116,7 +120,7 @@ function inactivity(s: BrowserState, windowId: string) {
     restored,
     keep,
     expires: (t: Tab) => !keep(t) && !grouped.has(t.id) && !inSplit.has(t.id),
-    lastUsed: (t: Tab) => Math.max(lastUsedOf(used, t), deselectedAt.get(t.id) ?? 0, restoredAtOf(restored, t)),
+    lastUsed: (t: Tab) => Math.max(lastUseInWindow(t), lastUsedOf(used, t), restoredAtOf(restored, t)),
   };
 }
 

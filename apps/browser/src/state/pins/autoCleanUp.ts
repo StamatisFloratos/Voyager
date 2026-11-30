@@ -1,6 +1,8 @@
 import { useBrowser, type BrowserState } from "../browser/store";
 import { activeTabId } from "../browser/model";
 import { changedIds } from "../browser/changes";
+import { everySlowly } from "../../platform/slowTimers";
+import { closeIdleTopApps } from "./idleTopApps";
 import { nextCleanUpAt, noteDeselectedTabs } from "./tabCleanup";
 
 const RECHECK_MS = 30 * 60 * 1000;
@@ -49,13 +51,18 @@ function deselectedTabs(s: BrowserState, prev: BrowserState): string[] {
 
 export function startAutoCleanUp() {
   if (unsubscribe) return;
-  unsubscribe = useBrowser.subscribe((s, prev) => {
+  const stopTracking = useBrowser.subscribe((s, prev) => {
     if (s.windows !== prev.windows) {
       const left = deselectedTabs(s, prev);
       if (left.length) noteDeselectedTabs(s, left);
     }
     if (inactiveForMs(s) !== inactiveForMs(prev)) schedule();
   });
+  const stopTopApps = everySlowly({ every: 60_000, run: () => void closeIdleTopApps() });
+  unsubscribe = () => {
+    stopTracking();
+    stopTopApps();
+  };
   schedule();
 }
 
