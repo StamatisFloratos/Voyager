@@ -1,8 +1,9 @@
 import type { DownloadSettings } from "../../../state/downloads/actions";
 import { checkForUpdates, setLaunchAtLogin } from "../../../state/app/appSettings";
 import { pickFolder } from "../../../state/app/system";
+import { setLocalUpdateNotifications, systemInfo } from "../../../platform/app";
 import { ActivitySpinner, Button, PopUp, space, Symbol, Toggle } from "../../ui";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AppState, View } from "react-native";
 import { useTheme } from "../../ui/theme";
 import { updateSettings } from "../../../state/settings/actions";
@@ -149,6 +150,7 @@ function DownloadsSection() {
 
 function UpdatesSection() {
   const [state, reload] = useResource(updater);
+  const [askingForNotifications, setAskingForNotifications] = useState(false);
   const refresh = () => void reload();
   useEffect(() => {
     const sub = AppState.addEventListener("change", refresh);
@@ -163,23 +165,39 @@ function UpdatesSection() {
   const lastCheck = state.lastCheck
     ? `Last checked ${new Date(state.lastCheck).toLocaleString(UI_LOCALE, { dateStyle: "medium", timeStyle: "short" })}.`
     : "Not checked yet.";
-  const status = switchCheckLine(state, APP) ?? lastCheck;
+  const status = state.localUpdateVersion ? `${APP} ${state.localUpdateVersion} is available.` : switchCheckLine(state, APP) ?? lastCheck;
   const checkNow = checkNowControl(state);
   return (
     <>
       <SectionHeader title="Updates" description={ready ? undefined : "Updates aren't set up for this build."} />
       <Group>
-        <Row anchor="general.updateChecks" description={`${SHARING_COPY.updateChecks} ${SHARING_COPY.switchFile}`}>
+        <Row anchor="general.updateChecks" description={state.stableOnly ? "Checks for new Stable builds on this Mac." : `${SHARING_COPY.updateChecks} ${SHARING_COPY.switchFile}`}>
           <Toggle value={ready && state.automaticChecks} disabled={!ready} onChange={(v) => setUpdaterPrefs({ automaticChecks: v })} />
         </Row>
-        <Row anchor="general.autoUpdate">
-          <Toggle
-            value={ready && state.automaticChecks && state.automaticDownloads}
-            disabled={!ready || !state.automaticChecks}
-            onChange={(v) => setUpdaterPrefs({ automaticDownloads: v })}
-          />
-        </Row>
-        {state.channel && (
+        {state.stableOnly ? (
+          <Row anchor="general.updateNotifications">
+            <Toggle
+              value={!!state.localUpdateNotifications}
+              disabled={!ready || !state.canNotifyLocalUpdates || askingForNotifications}
+              onChange={(on) => {
+                setAskingForNotifications(true);
+                void setLocalUpdateNotifications(on).catch(() => {}).finally(() => {
+                  setAskingForNotifications(false);
+                  refresh();
+                });
+              }}
+            />
+          </Row>
+        ) : (
+          <Row anchor="general.autoUpdate">
+            <Toggle
+              value={ready && state.automaticChecks && state.automaticDownloads}
+              disabled={!ready || !state.automaticChecks}
+              onChange={(v) => setUpdaterPrefs({ automaticDownloads: v })}
+            />
+          </Row>
+        )}
+        {state.channel && !state.stableOnly && (
           <Row anchor="general.updateChannel">
             <PopUp
               value={state.channel}
@@ -211,6 +229,12 @@ function DefaultBrowserBanner() {
     const sub = AppState.addEventListener("change", () => void reload());
     return () => sub.remove();
   }, []);
+  const redoSetup = (
+    <Row anchor="general.redoSetup" icon={<Symbol name="sparkles" size={18} color={theme.icon} style={BANNER_ICON} />} description="Walk through import, look and layout again">
+      <Button title="Redo Setup…" onPress={redoSetupFromSettings} />
+    </Row>
+  );
+  if (systemInfo().testBuild) return <View style={BANNER}><Group>{redoSetup}</Group></View>;
   return (
     <Anchor id="general.defaultBrowser" shape="card" style={BANNER}>
       <Group>
@@ -220,9 +244,7 @@ function DefaultBrowserBanner() {
         >
           {!isDefault && <Button title={`Set ${APP} as Default`} kind="primary" onPress={() => void makeDefaultBrowser()} />}
         </Row>
-        <Row anchor="general.redoSetup" icon={<Symbol name="sparkles" size={18} color={theme.icon} style={BANNER_ICON} />} description="Walk through import, look and layout again">
-          <Button title="Redo Setup…" onPress={redoSetupFromSettings} />
-        </Row>
+        {redoSetup}
       </Group>
     </Anchor>
   );

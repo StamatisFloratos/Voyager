@@ -12,8 +12,10 @@ struct ThemeGradient: Equatable {
   var isEmpty: Bool { colors.isEmpty }
 
   static func parse(_ flat: [Double]) -> [SIMD4<Float>] {
-    stride(from: 0, to: flat.count - 3, by: 4).prefix(3).map {
-      SIMD4(Float(flat[$0]), Float(flat[$0 + 1]), Float(flat[$0 + 2]), Float(flat[$0 + 3]))
+    let colorCount = min(flat.count / 4, 3)
+    return (0..<colorCount).map { color in
+      let start = color * 4
+      return SIMD4<Float>(Float(flat[start]), Float(flat[start + 1]), Float(flat[start + 2]), Float(flat[start + 3]))
     }
   }
 

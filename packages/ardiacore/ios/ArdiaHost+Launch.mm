@@ -363,6 +363,23 @@ void StartEarlyWindow() {
 
 + (int)runWithArgc:(int)argc argv:(char **)argv delegate:(id<NSApplicationDelegate> (^)(void))makeDelegate {
   ArdiaLaunchConfig *config = ArdiaLaunchConfig.shared;
+  if (config.testBuild && ![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.stamatisfloratos.voyager.test"]) {
+    fprintf(stderr, "[voyager] a test build requires its own bundle identifier\n");
+    return 1;
+  }
+  if (config.testBuild) {
+    NSString *support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *stable = [support stringByAppendingPathComponent:@"com.stamatisfloratos.voyager"].stringByResolvingSymlinksInPath;
+    NSString *testRoot = config.dataDirectory ?: [support stringByAppendingPathComponent:NSBundle.mainBundle.bundleIdentifier];
+    for (NSString *path in @[ testRoot, [testRoot stringByAppendingPathComponent:@"Chromium"] ]) {
+      NSString *resolved = path.stringByResolvingSymlinksInPath;
+      if ([resolved isEqualToString:stable] || [resolved hasPrefix:[stable stringByAppendingString:@"/"]] ||
+          [stable hasPrefix:[resolved stringByAppendingString:@"/"]]) {
+        fprintf(stderr, "[voyager] the test build needs a separate profile directory\n");
+        return 1;
+      }
+    }
+  }
   gScratchDataDir = config.dataDirectory != nil;
 #if DEBUG
   if (!gScratchDataDir) {
@@ -438,8 +455,8 @@ void StartEarlyWindow() {
       "--profile-directory=Default",
       "--js-flags=--no-memory-reducer",
   };
-  const bool mockKeychain = gScratchDataDir || !IsTeamSigned();
-  if (mockKeychain) extra.push_back("--use-mock-keychain");
+  const bool allowTestingSwitches = gScratchDataDir || !IsTeamSigned();
+  if (allowTestingSwitches || config.testBuild) extra.push_back("--use-mock-keychain");
   ardia_host::PrepareStartup(gDataDirectory);
   @autoreleasepool {
     [ArdiaEarlyWindow setDataDirectory:AppDataDirectory()];
@@ -460,11 +477,11 @@ void StartEarlyWindow() {
                           !strncmp(sw, "--auto-accept-camera-and-microphone-capture", 43));
   };
   for (NSString *sw in config.engineSwitches) extra.push_back(sw.UTF8String);
-  if (NSNumber *port = config.remoteDebuggingPort; port && mockKeychain) {
+  if (NSNumber *port = config.remoteDebuggingPort; port && allowTestingSwitches) {
     extra.push_back(std::string("--remote-debugging-port=") + port.stringValue.UTF8String);
     extra.push_back("--remote-allow-origins=*");
   }
-  if (NSString *switches = [config instance:@"chromiumSwitches"]; switches && mockKeychain) {
+  if (NSString *switches = [config instance:@"chromiumSwitches"]; switches && allowTestingSwitches) {
     NSString *all = [@" " stringByAppendingString:switches];
     for (NSString *item in [all componentsSeparatedByString:@" --"]) {
       NSString *sw = [item stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
@@ -474,7 +491,7 @@ void StartEarlyWindow() {
   }
   std::vector<const char *> args = {argc > 0 && argv[0] ? argv[0] : "Voyager"};
   for (const std::string &s : extra) args.push_back(s.c_str());
-  for (int i = 1; mockKeychain && i < argc; i++) {
+  for (int i = 1; allowTestingSwitches && i < argc; i++) {
     const char *arg = argv[i];
     if (!arg) break;
     const bool cocoaDefault = arg[0] == '-' && arg[1] != '-' && isalpha((unsigned char)arg[1]) &&

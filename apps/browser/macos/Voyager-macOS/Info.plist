@@ -15,7 +15,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Voyager</string>
+	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -184,5 +184,7 @@
 	<string>$(VOYAGER_UPDATE_PUBLIC_KEY)</string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>28800</integer>
+	<key>VoyagerAppVariant</key>
+	<string>$(VOYAGER_APP_VARIANT)</string>
 </dict>
 </plist>

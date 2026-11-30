@@ -18,6 +18,7 @@ NS_SWIFT_NAME(LaunchConfig)
 @property(readonly) BOOL prewarm;
 @property(readonly, nullable) NSString *feedbackURL;
 @property(readonly) BOOL isolated;
+@property(readonly) BOOL testBuild;
 @property(readonly) BOOL testInstance;
 
 - (nullable NSString *)instance:(NSString *)key NS_SWIFT_NAME(instance(_:));

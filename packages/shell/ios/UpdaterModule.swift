@@ -13,5 +13,8 @@ public class UpdaterModule: Module {
     AsyncFunction("setAutomaticUpdateChecks") { (on: Bool) in AppUpdater.shared.setAutomaticChecks(on) }.runOnQueue(.main)
     AsyncFunction("setAutomaticUpdateDownloads") { (on: Bool) in AppUpdater.shared.setAutomaticDownloads(on) }.runOnQueue(.main)
     AsyncFunction("setUpdateChannel") { (channel: UpdateChannel) in AppUpdater.shared.setChannel(channel) }.runOnQueue(.main)
+    AsyncFunction("setLocalUpdateNotifications") { (on: Bool, promise: Promise) in
+      AppUpdater.shared.setLocalUpdateNotifications(on) { promise.resolve(nil) }
+    }.runOnQueue(.main)
   }
 }

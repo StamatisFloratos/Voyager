@@ -13,6 +13,10 @@ enum AppIcons {
   static let defaultsKey = "ACAppIcon"
   static func changedNotification(bundleId: String) -> Notification.Name { .init("\(bundleId).AppIconChanged") }
 
+  private static let bundledMono = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconName") as? String == "AppIconMono"
+    || Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String == "AppIconMono"
+  private static let defaultChoice = Bundle.main.object(forInfoDictionaryKey: "VoyagerAppVariant") as? String == "test" ? "mono" : "default"
+
   static let variants: [Variant] = [
     Variant(id: "default", name: "Default", plate: nil, mono: false),
     Variant(id: "midnight", name: "Midnight", plate: (NSColor(srgbRed: 0.20, green: 0.19, blue: 0.22, alpha: 1), NSColor(srgbRed: 0.07, green: 0.07, blue: 0.08, alpha: 1)), mono: false),
@@ -24,8 +28,8 @@ enum AppIcons {
   ]
 
   static var current: String {
-    let id = UserDefaults.standard.string(forKey: defaultsKey) ?? "default"
-    return variants.contains { $0.id == id } ? id : "default"
+    let id = UserDefaults.standard.string(forKey: defaultsKey) ?? defaultChoice
+    return variants.contains { $0.id == id } ? id : defaultChoice
   }
 
   private static var styleWatcher: IconStyleWatcher?
@@ -49,12 +53,12 @@ enum AppIcons {
 
   private static func apply() {
     let id = shown
-    NSApp.applicationIconImage = id == "default" ? nil : image(id, size: 512)
+    NSApp.applicationIconImage = id == "default" || (id == "mono" && bundledMono) ? nil : image(id, size: 512)
   }
 
   private static var cache: [String: NSImage] = [:]
 
-  static var base: NSImage = NSImage(named: "AppIcon") ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath) {
+  static var base: NSImage = NSImage(named: bundledMono ? "AppIconMono" : "AppIcon") ?? NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath) {
     didSet { cache.removeAll() }
   }
 
@@ -71,7 +75,7 @@ enum AppIcons {
     if let hit = cache[key] { return hit }
     guard let variant = variants.first(where: { $0.id == id }) else { return nil }
     let source = variant.plate == nil ? base : mark(variant)
-    let artwork = variant.mono ? monochrome(source) : source
+    let artwork = variant.mono && !(bundledMono && variant.plate == nil) ? monochrome(source) : source
     let image = NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
       guard let plate = variant.plate else {
         artwork.draw(in: rect)

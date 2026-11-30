@@ -16,7 +16,7 @@ pnpm dev
 
 In a second terminal, run `pnpm macos`. The development app uses its own profile at `~/Library/Application Support/Voyager Dev`. To build a standalone app with its JavaScript bundled, run `pnpm --filter @voyager/browser build`. Its output is `apps/browser/build/Build/Products/Release/Voyager.app`.
 
-This is a development fork. There is no notarized Voyager installer, Homebrew cask or automatic update feed. The personal build uses ad-hoc signing; do not rely on it to store passwords, passkeys or payment details. See [fork notes](docs/voyager.md) before switching your daily browser.
+The default development build uses ad-hoc signing. For daily use on this Mac, the [local build workflow](docs/voyager.md#local-builds-and-updates) provides separate Developer ID–signed apps and a private Sparkle update feed.
 
 ## Source and license
 

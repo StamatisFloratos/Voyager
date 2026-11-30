@@ -201,8 +201,11 @@ BOOL SignedForDistribution() {
               signedForDistribution:(BOOL (^)(void))signedForDistribution {
   if ((self = [super init])) {
     _dataDirectory = StandardizedDirectory(environment[kDataDirVariable]);
+    _testBuild = [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.stamatisfloratos.voyager.test"] ||
+        [[NSBundle.mainBundle objectForInfoDictionaryKey:@"VoyagerAppVariant"] isEqual:@"test"];
+    NSString *defaultConfigDirectory = _testBuild ? @".config/voyager-build" : @".config/voyager";
     _configDirectory = _dataDirectory ? [_dataDirectory stringByAppendingPathComponent:@"config"]
-                                      : [NSHomeDirectory() stringByAppendingPathComponent:@".config/voyager"];
+                                      : [NSHomeDirectory() stringByAppendingPathComponent:defaultConfigDirectory];
     _background = BackgroundValue(environment[kBackgroundVariable]);
     const NSInteger port = Trimmed(environment[kRemoteDebuggingPortVariable] ?: @"").integerValue;
     _remoteDebuggingPort = port > 0 && port < 65536 ? @(port) : nil;

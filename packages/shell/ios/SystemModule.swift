@@ -17,10 +17,7 @@ public class SystemModule: Module {
     }.runOnQueue(.main)
 
     AsyncFunction("setAsDefaultBrowser") { (promise: Promise) in
-      if LaunchConfig.shared.background {
-        NSLog("ArdiaSystem: background instance, not setting the default browser")
-        return promise.resolve(false)
-      }
+      guard !LaunchConfig.shared.background, !LaunchConfig.shared.testBuild else { return promise.resolve(false) }
       let app = Bundle.main.bundleURL
       NSWorkspace.shared.setDefaultApplication(at: app, toOpenURLsWithScheme: "http") { error in
         guard error == nil else { return promise.resolve(false) }

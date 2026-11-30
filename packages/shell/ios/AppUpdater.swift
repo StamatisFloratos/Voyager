@@ -5,8 +5,20 @@ import Sparkle
 public final class AppUpdater: NSObject {
   public static let shared = AppUpdater()
 
+  private static let appVariant = Bundle.main.object(forInfoDictionaryKey: "VoyagerAppVariant") as? String
+  private static let stableOnly = appVariant == "stable"
+  private static let localFeedURL = URL(string: "http://127.0.0.1:43873/appcast.xml")!
+  private static let localNotificationsKey = "VoyagerLocalUpdateNotifications"
+  private static let notifiedBuildKey = "VoyagerLocalUpdateNotifiedBuild"
+  static let localUpdateNotificationID = "voyager.local-update"
+
+  private static var embeddedFeed: String? {
+    (Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
   static var feedOverride: String? {
-    LaunchConfig.shared.instance("updateFeed") ?? UserDefaults.standard.string(forKey: "ACUpdateFeedURL")
+    if stableOnly { return embeddedFeed }
+    return LaunchConfig.shared.instance("updateFeed") ?? UserDefaults.standard.string(forKey: "ACUpdateFeedURL")
   }
 
   static let channelDefaultsKey = "ACUpdateChannel"
@@ -19,9 +31,10 @@ public final class AppUpdater: NSObject {
     UserDefaults.standard.string(forKey: channelDefaultsKey).flatMap(UpdateChannel.init(rawValue:))
   }
 
-  public var channel: UpdateChannel { Self.savedChannel ?? Self.buildChannel }
+  public var channel: UpdateChannel { Self.stableOnly ? .stable : Self.savedChannel ?? Self.buildChannel }
 
   public func setChannel(_ channel: UpdateChannel) {
+    guard !Self.stableOnly, !Self.isOff else { return }
     let switched = channel != self.channel
     UserDefaults.standard.set(channel.rawValue, forKey: Self.channelDefaultsKey)
     guard started, switched else { return }
@@ -123,7 +136,7 @@ public final class AppUpdater: NSObject {
   }
 
   private func rememberChannel() {
-    guard Self.savedChannel == nil else { return }
+    guard !Self.stableOnly, !Self.isOff, Self.savedChannel == nil else { return }
     UserDefaults.standard.set(Self.buildChannel.rawValue, forKey: Self.channelDefaultsKey)
   }
 
@@ -168,7 +181,7 @@ public final class AppUpdater: NSObject {
   }
 
   private static var isOff: Bool {
-    LaunchConfig.shared.isolated && LaunchConfig.shared.instance("updateFeed") == nil
+    appVariant == "test" || (!stableOnly && LaunchConfig.shared.isolated && LaunchConfig.shared.instance("updateFeed") == nil)
   }
 
   private lazy var userDriver = ChannelUserDriver(
@@ -190,31 +203,54 @@ public final class AppUpdater: NSObject {
   private var sessionObservation: NSKeyValueObservation?
   private var firstCheckPending = false
   private var started = false
+  private var localFeedWatch: FolderWatch?
+  private var localFeedStamp: LocalFeedStamp?
+  private var localProbePending = false
+  private var localUpdateVersion: String?
+  private var notificationInFlight: String?
+
+  private struct LocalFeedStamp: Equatable {
+    let fileNumber: UInt64
+    let modified: Date
+  }
+
+  private var canNotifyLocalUpdates: Bool { Self.stableOnly && !LaunchConfig.shared.isolated && !LaunchConfig.shared.background }
+  private var notifiesLocalUpdates: Bool { canNotifyLocalUpdates && UserDefaults.standard.bool(forKey: Self.localNotificationsKey) }
 
   public var isConfigured: Bool {
     guard !Self.isOff else { return false }
     let info = Bundle.main.infoDictionary ?? [:]
-    let feed = (Self.feedOverride ?? info["SUFeedURL"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+    let feed = (Self.feedOverride ?? Self.embeddedFeed ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     let key = (info["SUPublicEDKey"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-    guard let scheme = URL(string: feed)?.scheme?.lowercased() else { return false }
+    guard let url = URL(string: feed), let scheme = url.scheme?.lowercased() else { return false }
+    if Self.stableOnly {
+      return url == Self.localFeedURL && Data(base64Encoded: key)?.count == 32 && info["SURequireSignedFeed"] as? Bool == true
+        && info["SUVerifyUpdateBeforeExtraction"] as? Bool == true && info["SUAllowsAutomaticUpdates"] as? Bool == false
+        && info["SUSignedFeedFailureExpirationInterval"] as? Int == 0
+    }
     return (scheme == "https" || scheme == "http") && !key.isEmpty
   }
 
   public func start() {
     rememberChannel()
     guard !started, isConfigured else { return }
-    started = true
     firstCheckPending = updater.lastUpdateCheckDate == nil
     do {
       try updater.start()
     } catch {
       NSLog("Voyager: couldn't start the updater: \(error.localizedDescription)")
+      return
     }
+    started = true
     sessionObservation = updater.observe(\.sessionInProgress, options: [.new]) { [weak self] _, change in
       guard change.newValue == false else { return }
-      DispatchQueue.main.async { self?.refreshChannelSwitch() }
+      DispatchQueue.main.async {
+        self?.refreshChannelSwitch()
+        self?.runLocalProbe()
+      }
     }
     NotificationCenter.default.addObserver(self, selector: #selector(fullScreenChanged), name: NSWindow.didExitFullScreenNotification, object: nil)
+    if Self.stableOnly { watchLocalFeed() }
   }
 
 
@@ -226,6 +262,7 @@ public final class AppUpdater: NSObject {
       return showNotSetUp()
     }
     start()
+    guard started else { return }
     let switchPending = switchCheck.pending
     switchCheck.handle(.manualCheck)
     guard !switchPending else { return userDriver.quietCheck = false }
@@ -233,6 +270,7 @@ public final class AppUpdater: NSObject {
   }
 
   public var state: [String: Any] {
+    if Self.appVariant == "test" { return ["available": false] }
     return [
       "available": true,
       "configured": isConfigured,
@@ -246,16 +284,116 @@ public final class AppUpdater: NSObject {
       "displayVersion": Self.displayVersion,
       "channel": channel.rawValue,
       "buildChannel": Self.buildChannel.rawValue,
+      "stableOnly": Self.stableOnly,
+      "localUpdateNotifications": notifiesLocalUpdates,
+      "canNotifyLocalUpdates": canNotifyLocalUpdates,
+      "localUpdateVersion": localUpdateVersion as Any,
       "switchCheck": switchCheck.report as Any,
     ]
   }
 
   public func setAutomaticChecks(_ on: Bool) {
+    guard isConfigured else { return }
     updater.automaticallyChecksForUpdates = on
+    if Self.stableOnly && on {
+      localProbePending = true
+      runLocalProbe()
+    }
   }
 
   public func setAutomaticDownloads(_ on: Bool) {
+    guard !Self.stableOnly, isConfigured else { return }
     updater.automaticallyDownloadsUpdates = on
+  }
+
+  public func setLocalUpdateNotifications(_ on: Bool, completion: @escaping () -> Void) {
+    guard canNotifyLocalUpdates, isConfigured else { return completion() }
+    if !on {
+      UserDefaults.standard.set(false, forKey: Self.localNotificationsKey)
+      NotificationHub.shared.remove([Self.localUpdateNotificationID])
+      return completion()
+    }
+    NotificationHub.shared.requestPermission { [weak self] granted in
+      if let self, granted {
+        UserDefaults.standard.set(true, forKey: Self.localNotificationsKey)
+        self.localProbePending = true
+        self.runLocalProbe()
+      }
+      completion()
+    }
+  }
+
+  private func watchLocalFeed() {
+    guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+    let folder = support.appendingPathComponent("Voyager Local Updates/feed", isDirectory: true)
+    if canNotifyLocalUpdates {
+      NotificationHub.shared.install()
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    }
+    let appcast = folder.appendingPathComponent("appcast.xml")
+    let watch = FolderWatch(path: folder.path, queue: Self.files) { [weak self] in
+      let attributes = try? FileManager.default.attributesOfItem(atPath: appcast.path)
+      let stamp: LocalFeedStamp?
+      if let fileNumber = attributes?[.systemFileNumber] as? NSNumber, let modified = attributes?[.modificationDate] as? Date {
+        stamp = LocalFeedStamp(fileNumber: fileNumber.uint64Value, modified: modified)
+      } else {
+        stamp = nil
+      }
+      DispatchQueue.main.async { self?.localFeedChanged(stamp) }
+    }
+    localFeedWatch = watch
+    Self.files.async { watch.start() }
+  }
+
+  private func localFeedChanged(_ stamp: LocalFeedStamp?) {
+    guard localFeedStamp != stamp else { return }
+    localFeedStamp = stamp
+    localProbePending = stamp != nil
+    if stamp == nil { clearLocalUpdate() }
+    runLocalProbe()
+  }
+
+  private func runLocalProbe() {
+    guard started, localProbePending, updater.automaticallyChecksForUpdates || notifiesLocalUpdates,
+      !updater.sessionInProgress else { return }
+    localProbePending = false
+    updater.checkForUpdateInformation()
+  }
+
+  private static func isApprovedLocalUpdate(_ item: SUAppcastItem) -> Bool {
+    guard item.channel == nil, let file = item.fileURL, file.scheme == localFeedURL.scheme,
+      file.host == localFeedURL.host, file.port == localFeedURL.port, file.user == nil, file.password == nil else { return false }
+    return item.displayVersionString.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil
+  }
+
+  private func clearLocalUpdate() {
+    localUpdateVersion = nil
+    if canNotifyLocalUpdates { NotificationHub.shared.remove([Self.localUpdateNotificationID]) }
+  }
+
+  private func noteLocalUpdate(_ item: SUAppcastItem) {
+    guard Self.isApprovedLocalUpdate(item) else { return }
+    localUpdateVersion = item.displayVersionString
+    let build = item.versionString
+    guard notifiesLocalUpdates, notificationInFlight == nil,
+      UserDefaults.standard.string(forKey: Self.notifiedBuildKey) != build else { return }
+    notificationInFlight = build
+    NotificationHub.shared.permission { [weak self] status in
+      guard let self else { return }
+      guard self.notifiesLocalUpdates, status == "granted" || status == "provisional" else {
+        self.notificationInFlight = nil
+        return
+      }
+      var options = NotificationOptions()
+      options.id = Self.localUpdateNotificationID
+      options.title = "Voyager update available"
+      options.body = "Version \(item.displayVersionString) is ready to install."
+      options.silent = true
+      NotificationHub.shared.post(options) { id in
+        self.notificationInFlight = nil
+        if id != nil { UserDefaults.standard.set(build, forKey: Self.notifiedBuildKey) }
+      }
+    }
   }
 
   private func showNotSetUp() {
@@ -293,10 +431,12 @@ extension AppUpdater: SPUUpdaterDelegate {
 
   public func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
     NSLog("Voyager: update found: \(item.displayVersionString) (build \(item.versionString)\(item.channel.map { ", \($0)" } ?? "")) on the \(channel) channel")
+    if Self.stableOnly { noteLocalUpdate(item) }
     switchCheck.handle(.found(version: Self.displayVersion(of: item.displayVersionString)))
   }
 
   public func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+    if Self.stableOnly { clearLocalUpdate() }
     NSLog("Voyager: no update on the \(channel) channel")
     let reason = ((error as NSError).userInfo[SPUNoUpdateFoundReasonKey] as? NSNumber).flatMap { SPUNoUpdateFoundReason(rawValue: $0.int32Value) }
     switchCheck.handle(.notFound(newerThanLatest: reason == .onNewerThanLatestVersion))
@@ -309,9 +449,14 @@ extension AppUpdater: SPUUpdaterDelegate {
   }
 
   public func feedParameters(for updater: SPUUpdater, sendingSystemProfile sendingProfile: Bool) -> [[String: String]] {
-    guard firstCheckPending else { return [] }
+    guard !Self.stableOnly, firstCheckPending else { return [] }
     firstCheckPending = false
     return [["key": "first", "value": "1"]]
+  }
+
+  public func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem, updateCheck: SPUUpdateCheck) throws {
+    guard Self.stableOnly, !Self.isApprovedLocalUpdate(item) else { return }
+    throw NSError(domain: "VoyagerLocalUpdate", code: 1, userInfo: [NSLocalizedDescriptionKey: "The local feed did not offer a Stable Voyager build."])
   }
 
   public func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {

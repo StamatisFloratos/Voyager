@@ -50,3 +50,4 @@ export const checkForUpdates = () => Updater.checkForUpdates();
 export const setAutomaticUpdateChecks = (on: boolean) => Updater.setAutomaticUpdateChecks(on);
 export const setAutomaticUpdateDownloads = (on: boolean) => Updater.setAutomaticUpdateDownloads(on);
 export const setUpdateChannel = (channel: UpdateChannel) => Updater.setUpdateChannel(channel);
+export const setLocalUpdateNotifications = (on: boolean) => Updater.setLocalUpdateNotifications(on);

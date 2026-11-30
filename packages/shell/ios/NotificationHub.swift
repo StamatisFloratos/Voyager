@@ -104,7 +104,10 @@ final class NotificationHub: NSObject, UNUserNotificationCenterDelegate {
     default: nil
     }
     DispatchQueue.main.async { [self] in
-      if let action {
+      if action == "click" && id == AppUpdater.localUpdateNotificationID {
+        NSApp.activate()
+        AppUpdater.shared.checkForUpdates(nil)
+      } else if let action {
         if action == "click" { NSApp.activate() }
         if !deliver(id, action, info) { pending.append((id, action, info)) }
       }

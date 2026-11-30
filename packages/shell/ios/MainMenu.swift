@@ -19,7 +19,7 @@ enum MainMenu {
   private static var undo: StandardItem?
 
   static func build() -> NSMenu {
-    let appName = ProcessInfo.processInfo.processName
+    let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ProcessInfo.processInfo.processName
     let main = NSMenu()
     moveToProfile = NSMenu(title: "Move to Profile")
     moveToWindow = NSMenu(title: "Move to Window")
@@ -316,6 +316,7 @@ enum MainMenu {
   private static func updatesItem() -> NSMenuItem {
     let item = NSMenuItem(title: "Check for Updates…", action: #selector(AppUpdater.checkForUpdates(_:)), keyEquivalent: "")
     item.target = AppUpdater.shared
+    item.isHidden = LaunchConfig.shared.testBuild
     return item
   }
 

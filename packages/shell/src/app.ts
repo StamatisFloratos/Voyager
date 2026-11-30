@@ -32,6 +32,7 @@ export type SystemInfo = {
   videoTourURL?: string | null;
   releaseNotesURL?: string | null;
   isolatedInstance?: boolean;
+  testBuild?: boolean;
   forceReleaseNotes?: boolean;
   processStart?: number | null;
   bootTime?: number | null;

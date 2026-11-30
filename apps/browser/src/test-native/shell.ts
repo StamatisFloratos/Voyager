@@ -189,6 +189,7 @@ const updater: Modules["ArdiaUpdater"] = {
   setAutomaticUpdateChecks: () => Promise.resolve(),
   setAutomaticUpdateDownloads: () => Promise.resolve(),
   setUpdateChannel: () => Promise.resolve(),
+  setLocalUpdateNotifications: () => Promise.resolve(),
 };
 
 const notificationEvents = nativeEvents();

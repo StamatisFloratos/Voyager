@@ -26,10 +26,11 @@ export function startAppIntegration() {
   maybeStartOnboarding();
   if (updated) openReleaseNotesAfterUpdate();
   afterFirstWindow(() => {
+    const { isolatedInstance, testBuild } = systemInfo();
     void offerDefaultBrowserAgain({
       read: readDocument,
       save: saveDocument,
-      testInstance: systemInfo().isolatedInstance !== false,
+      testInstance: isolatedInstance !== false || testBuild === true,
       onboarding: !onboardingCompletedAt() || useOnboarding.getState().windowId !== null,
       isDefault: isDefaultBrowser,
       setDefault: setAsDefaultBrowser }).catch((error) => console.warn("[defaultBrowserOffer]", error));

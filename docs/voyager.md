@@ -14,6 +14,44 @@ Voyager uses a separate app and profile, but ad-hoc builds use Chromium’s deve
 
 The [Voyager app icon and traced mark](brand/voyager/) supply the browser and its companion targets. Historical screenshots, the old site, dashboard, videos, release notes and infrastructure describe Ardia, including its downloads and releases. The upstream GitHub deployment, CLA, release and moderation workflows are archived in `.github/upstream-workflows`; they do not run on this branch.
 
+### Local builds and updates
+
+**Voyager** uses `com.stamatisfloratos.voyager` and keeps its existing browser profile. **Voyager Build** uses `com.stamatisfloratos.voyager.test` and keeps a separate profile. Both builds use your Developer ID Application identity. Approve each app separately in **1Password → Settings → Browser → Add Browser** if you use 1Password in both.
+
+Use the usual dependencies from the [README](../README.md). The local build scripts require a cached engine from the pinned toolchain or a local engine supplied through `ARDIACORE_FRAMEWORK`. To build and test a committed revision, first set `VOYAGER_SIGN_IDENTITY` to the full name of the authorized signing identity, then run:
+
+```sh
+scripts/local-build.sh test
+```
+
+The script prints the signed `Voyager Build.app` path under `dist/local-voyager.noindex/`. `VOYAGER_DERIVED_DATA` can point to a different incremental Xcode build directory. For temporary QA of uncommitted edits, pass `--allow-dirty` to the build command. Those artifacts carry a fingerprint of the uncommitted source and cannot be published.
+
+To prepare the stable build, generate the local Sparkle key once. Then pass the path to the tested artifact and a build number larger than the installed and published stable builds:
+
+```sh
+apps/browser/macos/Pods/Sparkle/bin/generate_keys --account voyager-local
+scripts/local-build.sh stable '/staged/Voyager Build.app' 118
+```
+
+Stable rebuilds the tested source with its own bundle identifier. The build must use the same source fingerprint and Chromium binary as the test artifact. For first-time local QA, use `--allow-dirty` with the stable command too if the tested source was uncommitted. Sparkle assigns precedence by `CFBundleVersion`, so increase the build number even when the marketing version stays the same.
+
+Quit the Voyager copies before the one-time installation. Use the two staged paths printed by the build scripts:
+
+```sh
+scripts/local-update.py install
+scripts/local-install.py bootstrap '/staged/Voyager.app' '/staged/Voyager Build.app'
+```
+
+After bootstrap, install new test artifacts with `scripts/local-install.py test '/staged/Voyager Build.app'`. To release a tested revision to stable, build it with a new build number and publish its staged stable artifact:
+
+```sh
+scripts/local-update.py publish '/staged/Voyager.app'
+```
+
+Publication verifies the Developer ID signature, source revision, build number and Sparkle signatures. The update archive becomes available before the appcast is replaced. The feed is served only on this Mac at `http://127.0.0.1:43873/appcast.xml`, with files in `~/Library/Application Support/Voyager Local Updates/feed`.
+
+In Stable, go to **Settings → General → Updates** and turn on **Notify me about updates** for a macOS banner when a release arrives while Voyager is open. Use **Voyager → Check for Updates…** or the button in Settings to check manually. Installation requires your confirmation. After the first install, pin `/Applications/Voyager.app` in the Dock for daily use. `scripts/local-update.py uninstall` stops the local feed and retains the archives.
+
 ## Page loading on macOS
 
 On a slow fresh navigation, the macOS pane can start its mesh while the new page is still connecting. A page that paints before the mesh starts stays visible as its remaining content loads. This also applies to cached reloads. Once the mesh appears, it covers the web view and its scrollbar, builds over 135 ms and stays opaque for at least 200 ms including its entrance. It dissolves over 185 ms once the viewport is usable. Time spent waiting for the page counts toward the minimum; it does not delay the network or the page.

@@ -6,7 +6,7 @@ import ExpoModulesCore
 public class AppModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ArdiaApp")
-    Constant("apiVersion") { () -> Int in 58 }
+    Constant("apiVersion") { () -> Int in 62 }
 
     OnCreate {
       DispatchQueue.main.async { AppIcons.restore() }
@@ -66,6 +66,7 @@ public class AppModule: Module {
         "videoTourURL": Self.infoString("ACVideoTourURL") as Any,
         "releaseNotesURL": Self.infoString("ACReleaseNotesURL") as Any,
         "isolatedInstance": config.isolated,
+        "testBuild": config.testBuild,
         "forceReleaseNotes": config.instanceFlag("releaseNotes"),
         "processStart": Self.processStart as Any,
         "bootTime": Self.bootTime as Any,

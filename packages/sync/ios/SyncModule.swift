@@ -304,7 +304,8 @@ public class SyncModule: Module {
       : RecoveryKit.pdf(words: words, created: Date(), device: device)
   }
 
-  private static let temporaryKitFolder = FileManager.default.temporaryDirectory.appendingPathComponent("Voyager Recovery Kit", isDirectory: true)
+  private static let temporaryKitFolder = FileManager.default.temporaryDirectory.appendingPathComponent(
+    LaunchConfig.shared.testBuild ? "Voyager Build Recovery Kit" : "Voyager Recovery Kit", isDirectory: true)
 
   private static func removeTemporaryKits() {
     try? FileManager.default.removeItem(at: temporaryKitFolder)
@@ -345,13 +346,18 @@ public class SyncModule: Module {
   static var defaultFolder: URL {
     if let testFolder { return testFolder }
     if let dataDirectory { return dataDirectory.appendingPathComponent("Voyager Sync", isDirectory: true) }
+    if LaunchConfig.shared.testBuild {
+      return FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/com.stamatisfloratos.voyager.test/Sync", isDirectory: true)
+    }
     let folder = SyncFolder.iCloudDrive.appendingPathComponent("Voyager Sync", isDirectory: true)
     let legacy = SyncFolder.iCloudDrive.appendingPathComponent(LegacyName.syncFolderName, isDirectory: true)
     if !FileManager.default.fileExists(atPath: folder.path), SyncFolder.hasSyncData(legacy) { return legacy }
     return folder
   }
 
-  static let keyStore: SyncKeyStore = dataDirectory.map { FileKeyStore(directory: $0) } ?? KeychainKeyStore()
+  static let keyStore: SyncKeyStore = dataDirectory.map { FileKeyStore(directory: $0) }
+    ?? KeychainKeyStore(service: LaunchConfig.shared.testBuild ? "Voyager Build Sync Key" : "Voyager Sync Key")
 
   static let loginsTimeout = LaunchConfig.shared.testValue("loginsTimeout").flatMap(TimeInterval.init) ?? 30
 }

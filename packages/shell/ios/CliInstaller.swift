@@ -24,6 +24,7 @@ final class CliInstaller {
 
 
   static var home: URL? {
+    if LaunchConfig.shared.testBuild { return nil }
     if let path = LaunchConfig.shared.instance("cliHome") { return URL(fileURLWithPath: path, isDirectory: true) }
     if LaunchConfig.shared.isolated { return nil }
     return FileManager.default.homeDirectoryForCurrentUser
@@ -79,6 +80,7 @@ final class CliInstaller {
   }
 
   private func run() {
+    if LaunchConfig.shared.testBuild { return finish(failure("Install the CLI from Voyager.")) }
     if LaunchConfig.shared.isolated && (LaunchConfig.shared.instance("cliHome") == nil || LaunchConfig.shared.instance("cliBinDir") == nil) {
       return finish(failure("A test instance installs only with VOYAGER_INSTANCE cliHome and cliBinDir set."))
     }

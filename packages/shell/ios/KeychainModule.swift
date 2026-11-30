@@ -4,7 +4,7 @@ import Foundation
 import Security
 
 public class KeychainModule: Module {
-  private static let service = "Voyager Connected Accounts"
+  private static let service = LaunchConfig.shared.testBuild ? "Voyager Build Connected Accounts" : "Voyager Connected Accounts"
 
   public func definition() -> ModuleDefinition {
     Name("ArdiaKeychain")

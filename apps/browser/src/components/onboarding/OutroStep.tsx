@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { addToDock, backgroundInstance, isDefaultBrowser, isInDock, setAsDefaultBrowser } from "../../state/app/appSettings";
+import { systemInfo } from "../../platform/app";
 import { isSharing, setSharing } from "../../state/telemetry/client";
 import { telemetryAvailable } from "../../state/telemetry/transport";
 import { SHARING_COPY } from "../../state/telemetry/copy";
@@ -27,8 +28,9 @@ export function OutroStep() {
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState(false);
   const lines = QUESTION_ORDER.flatMap((q) => picked[q] ?? []);
-  const setDefault = extras.setDefault ?? !backgroundInstance;
-  const trial = !redo && (extras.trial ?? false);
+  const canSetDefault = systemInfo().testBuild !== true;
+  const setDefault = canSetDefault && (extras.setDefault ?? !backgroundInstance);
+  const trial = canSetDefault && !redo && (extras.trial ?? false);
   const dock = extras.dock ?? true;
   const canShare = telemetryAvailable();
   const share = canShare && (extras.share ?? isSharing());
@@ -64,9 +66,9 @@ export function OutroStep() {
       preview={receipt ? <Receipt on={share} /> : <Postcard lines={lines} />}
       previewOptional
     >
-      {system && (!system.isDefault || !system.inDock) ? (
+      {system && ((canSetDefault && !system.isDefault) || !system.inDock) ? (
         <View style={{ gap: space.m }}>
-          {!system.isDefault ? (
+          {canSetDefault && !system.isDefault ? (
             <OptionRow
               title="Default browser"
               value={defaultChoice}

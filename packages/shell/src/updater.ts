@@ -13,6 +13,10 @@ export type UpdaterState =
       displayVersion?: string;
       channel?: UpdateChannel;
       buildChannel?: UpdateChannel;
+      stableOnly?: boolean;
+      canNotifyLocalUpdates?: boolean;
+      localUpdateNotifications?: boolean;
+      localUpdateVersion?: string | null;
       switchCheck?: SwitchCheck | null;
     };
 
@@ -30,4 +34,5 @@ export type UpdaterNative = {
   setAutomaticUpdateChecks(on: boolean): Promise<void>;
   setAutomaticUpdateDownloads(on: boolean): Promise<void>;
   setUpdateChannel(channel: UpdateChannel): Promise<void>;
+  setLocalUpdateNotifications(on: boolean): Promise<void>;
 };

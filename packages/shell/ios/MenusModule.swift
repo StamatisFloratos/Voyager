@@ -2,6 +2,15 @@ import AppKit
 import ArdiaCore
 import ExpoModulesCore
 
+extension NSMenuItem {
+  func preferVisibleImage() {
+    // Xcode 27 is the first Apple toolchain with this AppKit property.
+    #if compiler(>=6.4)
+    if #available(macOS 27.0, *) { preferredImageVisibility = .visible }
+    #endif
+  }
+}
+
 public class MenusModule: Module {
   private let lifetime = ModuleLifetime()
 
@@ -80,12 +89,12 @@ public class MenusModule: Module {
       entry.state = item.checked ? .on : .off
       if let symbol = item.symbol {
         entry.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        if #available(macOS 27.0, *) { entry.preferredImageVisibility = .visible }
+        entry.preferVisibleImage()
       } else if let hex = item.swatch, let light = RGBA(hex: hex)?.srgb {
         let dark = item.swatchDark.flatMap { RGBA(hex: $0)?.srgb } ?? light
         entry.image = light.alphaComponent == 0
           ? emptySwatch() : swatch(NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light })
-        if #available(macOS 27.0, *) { entry.preferredImageVisibility = .visible }
+        entry.preferVisibleImage()
       }
       menu.addItem(entry)
     }
