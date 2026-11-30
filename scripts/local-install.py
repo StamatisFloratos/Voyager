@@ -89,8 +89,9 @@ def install(args):
         if test_id == STABLE_ID:
             if args.command != "bootstrap":
                 raise ValueError("Voyager Build is still the previous stable app. Bootstrap both channels first.")
-            requirement = run("/usr/bin/codesign", "-dr", "-", str(test)).stderr
-            old_requirement = next((line.removeprefix("designated => ") for line in requirement.splitlines()
+            requirement = run("/usr/bin/codesign", "--display", "--requirements", "-", str(test))
+            output = requirement.stdout + "\n" + requirement.stderr
+            old_requirement = next((line.removeprefix("designated => ") for line in output.splitlines()
                                     if line.startswith("designated => ")), "")
             if not old_requirement:
                 raise ValueError("Cannot read the previous stable app's signing requirement.")
