@@ -6,7 +6,7 @@ import { chooseSidebarSide, chooseTabLayout, updateSettings } from "../../../sta
 import { splitLinkModifierOf, type PeekModifier, type Settings, type SplitLinkModifier } from "../../../state/settings/settings";
 import { Box, Button, Checkbox, DialogActions, DialogTitle, PopUp, Segmented, Sheet, space, Text, TextField, Toggle, type Option, type SegmentOption } from "../../ui";
 import { durationMinutes, durationParts, type DurationUnit } from "../../../lib/time";
-import { cleanUpChoices, CUSTOM_CLEAN_UP, DAILY_CLEAN_UP_MINUTES } from "../../../state/settings/cleanUpAfter";
+import { cleanUpChoices, CUSTOM_CLEAN_UP, DEFAULT_CLEAN_UP_MINUTES } from "../../../state/settings/cleanUpAfter";
 import { closeSettingsSheet, showSettingsSheet } from "../../../state/settings/sheet";
 import { Group, Row, SectionHeader, SettingToggle } from "../Form";
 import { MiniWindow } from "../MiniWindow";
@@ -159,7 +159,7 @@ export function TabsPane() {
 
       <SectionHeader
         title="Clean up"
-        description="Closes tabs you haven't used (and duplicates) automatically, like the tab menu's Clean Up Daily. Pinned, playing and selected tabs stay; cleaned tabs are listed under Recently Cleaned."
+        description="Closes idle tabs, including tabs in categories. Pinned shortcuts stay. Reopen closed tabs from Recently Cleaned."
       />
       <CleanUpRow minutes={cleanUpMinutes} />
     </View>
@@ -167,10 +167,10 @@ export function TabsPane() {
 }
 
 function CleanUpRow({ minutes }: { minutes: number | null }) {
-  const shown = minutes ?? DAILY_CLEAN_UP_MINUTES;
+  const shown = minutes ?? DEFAULT_CLEAN_UP_MINUTES;
   return (
     <Group>
-      <Row anchor="tabs.cleanUp" description={null} title={<Checkbox value={minutes !== null} onChange={(v) => updateSettings({ cleanUpInactiveTabsAfterMinutes: v ? DAILY_CLEAN_UP_MINUTES : null })} label="Clean up tabs I haven't used in:" />}>
+      <Row anchor="tabs.cleanUp" description={null} title={<Checkbox value={minutes !== null} onChange={(v) => updateSettings({ cleanUpInactiveTabsAfterMinutes: v ? DEFAULT_CLEAN_UP_MINUTES : null })} label="Clean up tabs I haven't used in:" />}>
         <PopUp
           value={String(shown)}
           options={cleanUpChoices(shown)}

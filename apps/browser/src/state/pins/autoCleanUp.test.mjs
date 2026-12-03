@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+const { webviews } = await import("../../platform/webviews.ts");
 const { useBrowser } = await import("../browser/store.ts");
 const model = await import("../browser/model.ts");
 const { cleanUpCandidates, nextCleanUpAt } = await import("./tabCleanup.ts");
@@ -7,6 +8,19 @@ const { nextAutoCleanUpAt, startAutoCleanUp, stopAutoCleanUp } = await import(".
 
 const S = () => useBrowser.getState();
 const MIN = 60_000;
+
+function mockClock(t) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  t.after(() => webviews.clear());
+  return async (ms) => {
+    t.mock.timers.tick(ms);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+}
+
+function cleanPages(...ids) {
+  for (const id of ids) webviews.set(id, { evaluate: async () => false });
+}
 
 function windowWith(...urls) {
   S().hydrate({});
@@ -45,20 +59,21 @@ test("automatic clean-up is off without a time, and otherwise checks again withi
   assert.ok(S().windows[w]);
 });
 
-test("automatic clean-up wakes when the next tab is due and honours minutes", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+test("automatic clean-up wakes when the next tab is due and honours minutes", async (t) => {
+  const elapse = mockClock(t);
   try {
     const [w, a, b, c] = windowWith("a", "b", "c");
+    cleanPages(b, c);
     S().updateTab(b, { lastActiveAt: Date.now() - 29 * MIN });
     S().updateTab(c, { lastActiveAt: Date.now() - 10 * MIN });
     startAutoCleanUp();
     S().updateSettings({ cleanUpInactiveTabsAfterMinutes: 30 });
-    t.mock.timers.tick(59_000);
+    await elapse(MIN - 1);
     assert.ok(S().tabs[b], "not idle for 30 minutes yet");
-    t.mock.timers.tick(2_000);
+    await elapse(1);
     assert.ok(!S().tabs[b], "closed once it reached 30 minutes");
     assert.ok(S().tabs[c] && S().tabs[a]);
-    t.mock.timers.tick(19 * MIN);
+    await elapse(19 * MIN);
     assert.ok(!S().tabs[c]);
     assert.ok(S().tabs[a], "the selected tab stays");
     assert.deepEqual(S().cleanedTabs.slice(-2).map((e) => e.tab.url), ["https://b.com/", "https://c.com/"]);
@@ -68,34 +83,36 @@ test("automatic clean-up wakes when the next tab is due and honours minutes", (t
   }
 });
 
-test("a tab you were on counts as used until you leave it", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+test("a tab you were on counts as used until you leave it", async (t) => {
+  const elapse = mockClock(t);
   try {
     const [w, a, b] = windowWith("a", "b");
+    cleanPages(a, b);
     S().updateTab(a, { lastActiveAt: Date.now() - 2 * 60 * MIN });
     startAutoCleanUp();
     S().updateSettings({ cleanUpInactiveTabsAfterMinutes: 30 });
-    t.mock.timers.tick(MIN);
+    await elapse(MIN);
     S().activate(b);
-    t.mock.timers.tick(29 * MIN);
-    assert.ok(S().tabs[a], "left 29 minutes ago");
+    await elapse(30 * MIN - 1);
+    assert.ok(S().tabs[a], "left less than 30 minutes ago");
     assert.deepEqual(cleanUpCandidates(S(), w, 30 * MIN), []);
-    t.mock.timers.tick(MIN + 1000);
+    await elapse(1);
     assert.ok(!S().tabs[a], "left 30 minutes ago");
   } finally {
     stopAutoCleanUp();
   }
 });
 
-test("tabs brought back by Restore All or a reopened window count as used when they come back, and keep their last-use time", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+test("tabs brought back by Restore All or a reopened window count as used when they come back, and keep their last-use time", async (t) => {
+  const elapse = mockClock(t);
   try {
     const [w, , b, c] = windowWith("a", "b", "c");
+    cleanPages(b, c);
     const usedAt = Date.now() - 2 * 60 * MIN;
     S().updateTab(b, { lastActiveAt: usedAt });
     startAutoCleanUp();
     S().updateSettings({ cleanUpInactiveTabsAfterMinutes: 30 });
-    t.mock.timers.tick(1000);
+    await elapse(1000);
     assert.ok(!S().tabs[b], "cleaned up");
     S().restoreCleaned();
     const back = model.viewTabIds(S(), w).find((id) => S().tabs[id].url === "https://b.com/");
@@ -110,9 +127,9 @@ test("tabs brought back by Restore All or a reopened window count as used when t
     const old = model.viewTabIds(S(), reopened).find((id) => S().tabs[id].url === "https://c.com/");
     assert.equal(S().tabs[old].lastActiveAt, usedAt);
     assert.ok(!cleanUpCandidates(S(), reopened, 30 * MIN).includes(old), "just reopened");
-    t.mock.timers.tick(29 * MIN);
+    await elapse(29 * MIN);
     assert.ok(S().tabs[old], "reopened 29 minutes ago");
-    t.mock.timers.tick(2 * MIN);
+    await elapse(2 * MIN);
     assert.ok(!S().tabs[old], "reopened 31 minutes ago and not used since");
   } finally {
     stopAutoCleanUp();
@@ -168,16 +185,19 @@ test("Restore All on a page that's open again keeps the restored tab and cleans 
   assert.ok(S().tabs[restored], "the restored tab stays");
 });
 
-test("switching the setting off stops the timer", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+test("switching the setting off stops the timer", async (t) => {
+  const elapse = mockClock(t);
   try {
     const [, , b] = windowWith("a", "b");
+    const evaluate = t.mock.fn(async () => false);
+    webviews.set(b, { evaluate });
     S().updateTab(b, { lastActiveAt: Date.now() - 29 * MIN });
     startAutoCleanUp();
     S().updateSettings({ cleanUpInactiveTabsAfterMinutes: 30 });
     S().updateSettings({ cleanUpInactiveTabsAfterMinutes: null });
-    t.mock.timers.tick(60 * MIN);
+    await elapse(60 * MIN);
     assert.ok(S().tabs[b]);
+    assert.equal(evaluate.mock.callCount(), 0);
   } finally {
     stopAutoCleanUp();
   }

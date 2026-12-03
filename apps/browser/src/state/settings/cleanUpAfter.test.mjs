@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-const { cleanUpChoices, CUSTOM_CLEAN_UP, minutesFromHours, settingsWithCleanUpMinutes } = await import("./cleanUpAfter.ts");
+const { cleanUpChoices, CLEAN_UP_KEY, CUSTOM_CLEAN_UP, LEGACY_CLEAN_UP_KEY, minutesFromHours, settingsWithCleanUpMinutes } = await import("./cleanUpAfter.ts");
 const { useBrowser } = await import("../browser/store.ts");
-const { loadSession } = await import("../session/persist.ts");
+const { loadSession, parseSession } = await import("../session/persist.ts");
+const { settingsAdapter } = await import("../sync/settingsAdapter.ts");
 const stub = await import("../../test-native/index.ts");
 
 const S = () => useBrowser.getState();
@@ -46,4 +47,27 @@ test("a session saved with the hours setting relaunches with the same clean-up t
   S().hydrate(loadSession());
   assert.equal(S().settings.cleanUpInactiveTabsAfterMinutes, null);
   stub.docs.clear();
+});
+
+test("automatic tab clean-up defaults to twelve hours without syncing a new choice", () => {
+  S().hydrate({});
+  assert.equal(S().settings[CLEAN_UP_KEY], 720);
+  assert.ok(!settingsAdapter.extract(() => undefined).values.has(`set:${LEGACY_CLEAN_UP_KEY}`));
+});
+
+test("the session upgrade switches untouched defaults to twelve hours and retains chosen values", () => {
+  for (const { value, chosen, inferred, expected } of [
+    { value: null, chosen: [], inferred: [], expected: 720 },
+    { value: null, chosen: [CLEAN_UP_KEY], inferred: [CLEAN_UP_KEY], expected: 720 },
+    { value: null, chosen: [CLEAN_UP_KEY], inferred: [], expected: null },
+    { value: 45, chosen: [CLEAN_UP_KEY], inferred: [], expected: 45 },
+  ]) {
+    const session = parseSession(JSON.stringify({ version: 11, settings: { [CLEAN_UP_KEY]: value }, settingsMeta: { chosen, inferred } }));
+    assert.ok(session);
+    S().hydrate(session);
+    assert.equal(S().settings[CLEAN_UP_KEY], expected);
+    const { values } = settingsAdapter.extract(() => undefined);
+    if (expected === 720) assert.ok(!values.has(`set:${LEGACY_CLEAN_UP_KEY}`));
+    else assert.deepEqual(values.get(`set:${LEGACY_CLEAN_UP_KEY}`), { v: value === null ? null : value / 60 });
+  }
 });

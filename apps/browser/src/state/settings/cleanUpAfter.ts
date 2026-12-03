@@ -5,11 +5,12 @@ import { isFields } from "../../lib/decode";
 export const CLEAN_UP_KEY = "cleanUpInactiveTabsAfterMinutes";
 export const LEGACY_CLEAN_UP_KEY = "cleanUpInactiveTabsAfterHours";
 
+export const DEFAULT_CLEAN_UP_MINUTES = 12 * 60;
 export const DAILY_CLEAN_UP_MINUTES = 24 * 60;
 
 export const CLEAN_UP_PRESETS: readonly { minutes: number; title: string }[] = [
-  { minutes: 12 * 60, title: "12 hours" },
-  { minutes: 24 * 60, title: "24 hours" },
+  { minutes: DEFAULT_CLEAN_UP_MINUTES, title: "12 hours" },
+  { minutes: DAILY_CLEAN_UP_MINUTES, title: "24 hours" },
   { minutes: 7 * 24 * 60, title: "7 days" },
   { minutes: 30 * 24 * 60, title: "30 days" },
 ];

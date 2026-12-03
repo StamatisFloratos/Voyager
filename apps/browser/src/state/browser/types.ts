@@ -91,7 +91,7 @@ export type TabLive = {
 
 export type GroupColor = TabGroupColor | "none";
 
-export type ClosedGroupInfo = Pick<TabGroup, "id" | "name" | "icon" | "color" | "tidyKey"> & { pinned?: boolean };
+export type ClosedGroupInfo = Pick<TabGroup, "id" | "name" | "icon" | "color" | "tidyKey"> & { pinned?: boolean; collapsed?: boolean };
 
 export type TabGroup = {
   id: string;

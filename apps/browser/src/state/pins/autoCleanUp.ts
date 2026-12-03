@@ -1,15 +1,14 @@
 import { useBrowser, type BrowserState } from "../browser/store";
-import { activeTabId } from "../browser/model";
-import { changedIds } from "../browser/changes";
-import { everySlowly } from "../../platform/slowTimers";
-import { closeIdleTopApps } from "./idleTopApps";
-import { nextCleanUpAt, noteDeselectedTabs } from "./tabCleanup";
+import { shownTabIds } from "../tabs/shownTabs";
+import { closeIdleTabs, idleTabCandidates } from "./idleTabs";
+import { noteDeselectedTabs } from "./tabCleanup";
 
 const RECHECK_MS = 30 * 60 * 1000;
-const RETRY_FLOOR_MS = 1000;
+const RETRY_FLOOR_MS = 60_000;
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let unsubscribe: (() => void) | null = null;
+let sweeping = false;
 
 const inactiveForMs = (s: BrowserState) => {
   const minutes = s.settings.cleanUpInactiveTabsAfterMinutes;
@@ -20,7 +19,7 @@ export function nextAutoCleanUpAt(s: BrowserState, now = Date.now()): number | n
   const after = inactiveForMs(s);
   if (after === null) return null;
   let next = now + Math.min(after, RECHECK_MS);
-  for (const id of s.windowOrder) next = Math.min(next, nextCleanUpAt(s, id, after));
+  for (const { due } of idleTabCandidates(s, after)) next = Math.min(next, due);
   return next;
 }
 
@@ -32,37 +31,30 @@ function schedule(floor = 0) {
   if (at !== null) timer = setTimeout(cleanUpDue, Math.max(floor, at - now));
 }
 
-function cleanUpDue() {
+async function cleanUpDue() {
   timer = null;
-  const s = useBrowser.getState();
-  const after = inactiveForMs(s);
-  if (after !== null) for (const id of s.windowOrder) useBrowser.getState().cleanUpTabs(id, { inactiveForMs: after });
-  schedule(RETRY_FLOOR_MS);
-}
-
-function deselectedTabs(s: BrowserState, prev: BrowserState): string[] {
-  const left: string[] = [];
-  for (const id of changedIds(s.windows, prev.windows)) {
-    const was = activeTabId(prev, id);
-    if (was && was !== activeTabId(s, id)) left.push(was);
+  sweeping = true;
+  try {
+    await closeIdleTabs();
+  } catch (error) {
+    console.warn("Couldn't clean up idle tabs", error);
+  } finally {
+    sweeping = false;
+    if (unsubscribe) schedule(RETRY_FLOOR_MS);
   }
-  return left;
 }
 
 export function startAutoCleanUp() {
   if (unsubscribe) return;
-  const stopTracking = useBrowser.subscribe((s, prev) => {
-    if (s.windows !== prev.windows) {
-      const left = deselectedTabs(s, prev);
+  unsubscribe = useBrowser.subscribe((s, prev) => {
+    const visibilityChanged = s.windows !== prev.windows || s.splits !== prev.splits || s.peeks !== prev.peeks;
+    if (visibilityChanged) {
+      const shown = shownTabIds(s);
+      const left = [...shownTabIds(prev)].filter((id) => !shown.has(id));
       if (left.length) noteDeselectedTabs(s, left);
     }
-    if (inactiveForMs(s) !== inactiveForMs(prev)) schedule();
+    if (!sweeping && (visibilityChanged || inactiveForMs(s) !== inactiveForMs(prev))) schedule();
   });
-  const stopTopApps = everySlowly({ every: 60_000, run: () => void closeIdleTopApps() });
-  unsubscribe = () => {
-    stopTracking();
-    stopTopApps();
-  };
   schedule();
 }
 

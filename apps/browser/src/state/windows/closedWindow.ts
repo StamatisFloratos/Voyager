@@ -3,9 +3,16 @@ import { inPinnedContainer, pinKeyOf, snapshotTab } from "../browser/model";
 import { closedWindowEntry } from "../pins/closedTabs";
 import { pendingRestore } from "../tabs/adoptIds";
 import { hasLoadedPage } from "../tabs/pageSession";
-import { sharesTabs } from "../tabs/tabShare";
 import { mapSlotIds, splitTabIds } from "../splits/splits";
 import type { BrowserWindow, ClosedWindow, Tab } from "../browser/types";
+
+export function closedWindowGroups(groups: BrowserState["groups"], windowId: string, tabIds: string[]): ClosedWindow["groups"] {
+  return Object.values(groups).flatMap(({ tabIds: members, windowId: owner, shownTabIds: _, ...group }) => {
+    if (owner !== windowId || group.pinned) return [];
+    const tabIndexes = members.map((id) => tabIds.indexOf(id)).filter((index) => index >= 0);
+    return tabIndexes.length ? [{ ...group, tabIndexes }] : [];
+  });
+}
 
 export function closedWindowOf(s: BrowserState, w: BrowserWindow, tabs: Tab[], keepsLastWindow: boolean): ClosedWindow {
   const tabIds = tabs.map((t) => t.id);
@@ -13,9 +20,7 @@ export function closedWindowOf(s: BrowserState, w: BrowserWindow, tabs: Tab[], k
   const entry = closedWindowEntry(
     w,
     tabs.map((t) => ({ ...snapshotTab(t), active: active.has(t.id), ...(hasLoadedPage(t) ? { tabId: t.id } : pendingRestore(t) ? { tabId: pendingRestore(t) } : {}) })),
-    Object.values(s.groups)
-      .filter((g) => g.windowId === w.id && !g.pinned && (!sharesTabs(s) || g.tabIds.some((t) => tabIds.includes(t))))
-      .map(({ tabIds: members, windowId: _, shownTabIds: __, ...g }) => ({ ...g, tabIndexes: members.map((t) => tabIds.indexOf(t)) })),
+    closedWindowGroups(s.groups, w.id, tabIds),
     Date.now(),
   );
   const splits = Object.values(s.splits)

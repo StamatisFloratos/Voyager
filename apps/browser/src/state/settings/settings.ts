@@ -24,6 +24,7 @@ import { PROVIDERS_SCHEMA } from "../omnibox/providerSchema";
 import { AI_ENGINE_IDS } from "../omnibox/aiDestination";
 import { COMMAND_BAR_START_SCHEMA, isCommandBarStart, type CommandBarStart } from "../omnibox/commandBarStart";
 import { noteAutoHideTabsChosen } from "../telemetry/autoHideTabsChoices";
+import { CLEAN_UP_KEY, DEFAULT_CLEAN_UP_MINUTES } from "./cleanUpAfter";
 
 export const DEFAULT_PROFILE_ID = "default";
 
@@ -98,7 +99,7 @@ export const SETTING_SPECS = {
   newTabLinksOpenIn: oneOf(["tab", "peek", "littleArdia"], "peek", SYNCED),
   splitLinkModifier: oneOf(["altShift", "alt"], "altShift", SYNCED),
   autoGroupMeetingTabs: flag(true, SYNCED),
-  cleanUpInactiveTabsAfterMinutes: shaped<number | null>(null, (v) => v === null || isWidth(v), { type: ["number", "null"], exclusiveMinimum: 0 }, SYNCED),
+  cleanUpInactiveTabsAfterMinutes: shaped<number | null>(DEFAULT_CLEAN_UP_MINUTES, (v) => v === null || isWidth(v), { type: ["number", "null"], exclusiveMinimum: 0 }, SYNCED),
   mutedSites: shaped<string[]>([], isStringList, STRING_LIST, SYNCED),
   showUnreadCounts: flag(false, SYNCED),
   showTopAppBadges: flag(false, SYNCED),
@@ -294,6 +295,8 @@ function withoutUntouchedSetting(doc: SavedObject, key: SettingKey, oldDefault: 
 export const sessionWithNewTabLinksInLittleArdia = (doc: SavedObject) => withoutUntouchedSetting(doc, "littleArdiaOpensNewTabLinks", false);
 
 export const sessionWithUnreadCountsOffByDefault = (doc: SavedObject) => withoutUntouchedSetting(doc, "showUnreadCounts", true);
+
+export const sessionWithTwelveHourCleanUpByDefault = (doc: SavedObject) => withoutUntouchedSetting(doc, CLEAN_UP_KEY, null);
 
 export type SettingsSlice = {
   settings: Settings;

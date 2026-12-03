@@ -297,6 +297,8 @@ test("a cleaned-up duplicate from a nested group comes back inside its chain", (
   reset();
   const { w, a, b, c, outer, inner } = nested();
   S().removeTabsFromGroup([b]);
+  S().updateGroup(outer, { collapsed: true });
+  S().updateGroup(inner, { collapsed: true });
   const twin = S().newTab(w, { url: "https://c.com/", background: true });
   S().activate(a);
   for (const id of S().windows[w].tabIds) S().updateTab(id, { lastActiveAt: Date.now() });
@@ -304,10 +306,13 @@ test("a cleaned-up duplicate from a nested group comes back inside its chain", (
   assert.equal(S().cleanUpTabs(w, { inactiveForMs: 1e12 }), 1);
   assert.equal(S().tabs[c], undefined);
   assert.equal(S().groups[inner], undefined, "the nested group went with its last tab");
+  S().updateGroup(outer, { collapsed: false });
   S().restoreCleaned();
   const back = Object.values(S().tabs).find((t) => t.url === "https://c.com/" && t.id !== twin).id;
   const chain = Object.values(S().groups).filter((g) => g.tabIds.includes(back)).map((g) => g.name).sort();
   assert.deepEqual(chain, ["Inner", "Outer"]);
+  assert.equal(S().groups[inner].collapsed, true, "the recreated group keeps its collapsed state");
+  assert.equal(S().groups[outer].collapsed, false, "an existing group's latest state wins");
   assert.ok(contiguous(w, outer));
 });
 

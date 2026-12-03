@@ -285,8 +285,8 @@ export const generalRows = {
       rows: {
         cleanUp: {
           title: "Clean up tabs I haven't used in",
-          description: "Closes tabs you haven't used (and duplicates) automatically, like the tab menu's Clean Up Daily.",
-          keywords: ["archive", "auto close", "inactive tabs", "duplicates", "custom", "minutes"],
+          description: "Closes idle tabs automatically. Reopen them from Recently Cleaned.",
+          keywords: ["archive", "auto close", "inactive tabs", "categories", "custom", "minutes"],
         },
       },
     },

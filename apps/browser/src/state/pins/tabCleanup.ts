@@ -1,16 +1,16 @@
 import type { StateCreator } from "zustand";
 import type { BrowserState } from "../browser/store";
-import { activeTabId, byRecentUse, inPinnedContainer, isIncognitoProfile, pinSection, viewTabIds, without } from "../browser/model";
+import { activeTabId, byRecentUse, familyKeyOf, inPinnedContainer, isIncognitoProfile, pinSection, viewTabIds, without } from "../browser/model";
 import { hasPage, isAsleep } from "../tabs/pageSession";
 import { holderOf } from "./pinShare";
 import { splitOf, splitTabIds, splitTabIdsOf } from "../splits/splits";
-import { lastUsedOf, restoredAtOf, sharedLastUsed, sharedRestoredAt } from "../tabs/tabShare";
+import { lastUsedOf, restoredAtOf, sharedLastUsed, sharedListTab, sharedRestoredAt } from "../tabs/tabShare";
 import type { ClosedTab, Tab, TabGroup } from "../browser/types";
 import { withoutFragment } from "../../lib/url";
 import { tileFolderOf } from "./tileFolders";
 import { syncGroupOrder, withParent } from "../groups/groups";
 import { closedEntries, closeQuietly, keptCleanedTabs, regroupRestored, restoreSnapshots, restoreTarget } from "./closedTabs";
-import { activated, apply, removeTabs } from "../tabs/tabs";
+import { activated, apply, removeTabs, unloadPinnedTabs } from "../tabs/tabs";
 
 export type ClearedTabs = {
   windowId: string;
@@ -182,6 +182,7 @@ export type CleanUpSlice = {
   privateCleanedTabs: Record<string, ClosedTab[]>;
 
   cleanUpTabs(windowId: string, options?: { inactiveForMs?: number }): number;
+  cleanUpIdleTabs(ids: string[]): void;
   restoreCleaned(entryId?: string, windowId?: string): void;
   clearUnpinnedTabs(windowId: string): ClearedTabs | null;
   undoClearTabs(cleared: ClearedTabs): void;
@@ -213,6 +214,34 @@ export const createCleanUpSlice: StateCreator<BrowserState, [], [], CleanUpSlice
       set({ ...next, cleanedTabs: [...keptCleanedTabs(next.cleanedTabs), ...entries].slice(-MAX_CLEANED) });
     }
     return ids.length;
+  },
+
+  cleanUpIdleTabs(ids) {
+    const s = get();
+    const ordinary = ids.filter((id) => s.tabs[id] && !inPinnedContainer(s, id));
+    const archived = new Set<string>();
+    const entries = closedEntries(s, ordinary.filter((id) => {
+      const tab = s.tabs[id]!;
+      if (!sharedListTab(s, tab)) return true;
+      const family = familyKeyOf(tab);
+      if (archived.has(family)) return false;
+      archived.add(family);
+      return true;
+    }));
+    const next = closeQuietly(unloadPinnedTabs(s, ids), ordinary);
+    const privateCleanedTabs = { ...next.privateCleanedTabs };
+    const cleanedTabs = [...keptCleanedTabs(next.cleanedTabs)];
+    const privateEntries = new Map<string, ClosedTab[]>();
+    for (const entry of entries) {
+      if (s.windows[entry.windowId]?.kind !== "private") cleanedTabs.push(entry);
+      else {
+        const own = privateEntries.get(entry.windowId) ?? [];
+        own.push(entry);
+        privateEntries.set(entry.windowId, own);
+      }
+    }
+    for (const [id, own] of privateEntries) privateCleanedTabs[id] = [...keptCleanedTabs(privateCleanedTabs[id] ?? []), ...own];
+    set({ ...next, cleanedTabs, privateCleanedTabs });
   },
 
   restoreCleaned(entryId, fromWindowId) {

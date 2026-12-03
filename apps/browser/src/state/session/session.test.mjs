@@ -367,6 +367,39 @@ test("quit and relaunch after the window closed: a pinned group's tabs keep when
   assert.deepEqual(used(Object.values(S().groups).find((x) => x.windowId === n && x.name === "Work").id), before);
 });
 
+test("Start fresh preserves sidebar groups when reopening the previous window", () => {
+  stub.docs.clear();
+  reset();
+  const stop = startPersistence();
+  const { w, ids: [a, b, c, d, e] } = windowWith("a", "b", "c", "d", "e");
+  S().groupTabs([a], { name: "Pinned" });
+  const trip = S().groupTabs([b, c, d], { name: "Trip", pinned: false });
+  const hotels = S().groupTabs([c, d], { name: "Hotels", pinned: false });
+  S().updateGroup(hotels, { collapsed: true, color: "blue", icon: "house" });
+  select(e);
+  S().updateSettings({ restoreSession: false });
+  const organize = () => Object.values(S().groups).map((group) => ({
+    name: group.name,
+    pinned: group.pinned,
+    parent: group.parentId ? S().groups[group.parentId]?.name : undefined,
+    collapsed: group.collapsed,
+    color: group.color,
+    icon: group.icon,
+    urls: group.tabIds.map((id) => S().tabs[id].url),
+  })).sort((a, b) => a.name.localeCompare(b.name));
+  assert.equal(S().groups[hotels].parentId, trip);
+  const before = organize();
+  const order = view(w);
+
+  flushPersistence();
+  stop();
+  S().hydrate(loadSession());
+  assert.equal(S().windowOrder.length, 0, "Start fresh leaves the previous window closed");
+  S().reopenClosedWindow();
+  assert.deepEqual(organize(), before);
+  assert.deepEqual(view(S().windowOrder[0]), order);
+});
+
 test("Start fresh gives an ended meeting group a full cleanup interval after restoring its pins", async () => {
   const { groupCall, tick } = await import("../live/meetingGroups.ts");
   const { flushLive, useLive } = await import("../live/store.ts");
