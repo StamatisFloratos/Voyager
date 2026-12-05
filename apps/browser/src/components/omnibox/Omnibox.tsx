@@ -45,6 +45,7 @@ export function Omnibox({
   onCancel,
   onDone = onCancel,
   opensTab,
+  closing = false,
   floating = false,
   fieldRowHeight = BAR.panel.height,
   maxResultsHeight,
@@ -56,6 +57,7 @@ export function Omnibox({
   tabId: string;
   initialText?: string;
   opensTab?: NewTabTarget;
+  closing?: boolean;
   onCancel?(): void;
   onDone?(reason?: BarDismissal): void;
 }) {
@@ -71,9 +73,17 @@ export function Omnibox({
   const bar = useBarText(hero, tabId, initialText, noneSelected);
   const { typed, edited, suppressCompletion, selected, scope, scopeFrom, pendingSelection, dispatch, selection } = bar;
   const input = useRef<TextInput>(null);
+  const closingRef = useRef(closing);
+  closingRef.current = closing;
   const [bangEnter] = useState(createBangSubmitter);
   useEffect(() => () => bangEnter.cancel(), [bangEnter]);
   useEffect(() => bangEnter.cancel(), [bangEnter, typed, selected, scope]);
+  useLayoutEffect(() => {
+    if (closing) {
+      bangEnter.cancel();
+      input.current?.blur();
+    }
+  }, [closing, bangEnter]);
   const root = useRef<View>(null);
 
   const { items, completion, inline, shownCompletion, value, selectedIndex, current, tabScope, previewing, unpreviewed } = useBarItems({
@@ -120,12 +130,12 @@ export function Omnibox({
   }, [hero, windowId, tabId]);
 
   useLayoutEffect(() => {
-    if (!pendingSelection) return;
+    if (closing || !pendingSelection) return;
     input.current?.setSelection(pendingSelection.start, pendingSelection.end);
     selection.note(pendingSelection);
     dispatch({ kind: "selectionApplied" });
     if (editing.current) claimFocusTag(windowId, hero ? heroBarFocus(tabId) : commandBarFocus, () => findNodeHandle(input.current));
-  }, [pendingSelection]);
+  }, [closing, pendingSelection]);
 
   const previewSelection = usePreviewSelection({ previewing, value, typed, shownCompletion, suppressCompletion, selection, dispatch });
 
@@ -142,7 +152,7 @@ export function Omnibox({
 
   const go = (url: string, asked: Disposition = "current") => {
     bangEnter.cancel();
-    if (!url) return;
+    if (closingRef.current || !url) return;
     const disposition = asked === "split" && !barSplitsFrom(tabId) ? (opensTab ? "newTab" : "current") : asked;
     if (opensTab && disposition !== "newWindow" && disposition !== "split") return openFromNewTabBar(windowId, opensTab, url);
     if (disposition === "current") journeyNavigate(tabId);
@@ -151,6 +161,7 @@ export function Omnibox({
   };
 
   const choose = (s: Suggestion | undefined, disposition: Disposition = "current", byEnter = false) => {
+    if (closingRef.current) return;
     bangEnter.cancel();
     if (s || !scope) trackSuggestionChosen(s);
     const typedSearch = !s || (byEnter && selectedIndex === 0 && s.kind === "search" && !s.bang && !s.suggested);
@@ -200,12 +211,14 @@ export function Omnibox({
   };
 
   const onKeyDown = (e: BarKeyEvent) => {
+    if (closingRef.current) return;
     previewSelection.settle();
     return barKeyDown(e, { bar, hero, shownCompletion, input: previewing ? value : typed, items, selectedIndex, previewing, unpreviewed, current, tabScope, onDone, reset, forceSearch, go, choose, cancelBang: () => bangEnter.cancel(), removeRow: (url) => rowActions.remove(url) });
   };
 
   const onContextMenu = async () => {
     const pick = await showFieldMenu(value, selection);
+    if (closingRef.current) return;
     if (pick?.kind === "go") return go(pick.url);
     if (pick?.kind === "edit") {
       previewSelection.edited();
@@ -288,7 +301,7 @@ export function Omnibox({
       floating={floating}
       scope={scope}
       incognito={incognito}
-      onLayout={focusOnce}
+      onLayout={closing ? undefined : focusOnce}
       value={value}
       focusEcho={focusEcho}
       onSelection={(next) => {

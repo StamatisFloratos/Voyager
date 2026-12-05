@@ -1,5 +1,6 @@
-import { OutsidePressArea, reduceMotion, Surface, VisualEffect } from "../ui";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { OutsidePressArea, Surface, VisualEffect } from "../ui";
+import { useReducedMotion } from "../ui/reduceMotion";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Animated, StyleSheet, View } from "react-native";
 import { hex, ThemeContext, useTheme, type Theme } from "../ui/theme";
 import { useSidebarSide, useWindowId, useWindowUi } from "../../state/browser/hooks";
@@ -13,7 +14,7 @@ import { barWidth } from "../ntp/NewTabPage";
 import { closeNewTabBar, dismissNewTabSearchOnPress } from "../../state/omnibox/newTabBar";
 import type { NewTabTarget } from "../../state/browser/types";
 import { Omnibox } from "./Omnibox";
-import { BAR, PANEL_TEXT_LEFT, GROW } from "./tokens";
+import { BAR, PANEL_TEXT_LEFT, GROW, SHRINK } from "./tokens";
 import { closePanelToHeroBar, type BarDismissal } from "../../state/omnibox/barState";
 import { insecureLevel, urlTextLeft } from "../toolbar/Toolbar";
 import { useToolbarRow } from "../toolbar/useToolbarRow";
@@ -45,13 +46,33 @@ export function CommandPanel({ windowWidth }: { windowWidth: number }) {
   const toolbarRow = useToolbarRow();
   const sidebarRight = useSidebarSide(windowId) === "right";
   const overRows = panel.open && !panel.newTab && !centred && !!anchor?.sidebar;
+  const newTab = useMemo(() => panel.newTab && activeId && card
+    ? { panel, target: panel.newTab, tabId: activeId, initialText: panel.initialText, card }
+    : null, [panel, activeId, card]);
+  const [newTabPresence, setNewTabPresence] = useState({ live: newTab, shown: newTab, session: 0 });
+  if (newTabPresence.live !== newTab || (panel.open && !newTab && newTabPresence.shown)) {
+    const fresh = newTab && newTab.panel !== newTabPresence.shown?.panel;
+    setNewTabPresence({
+      live: newTab,
+      shown: panel.open ? newTab : newTabPresence.shown,
+      session: newTabPresence.session + (fresh ? 1 : 0),
+    });
+  }
+  const { shown: shownNewTab, session } = newTabPresence;
+  const onNewTabClosed = useCallback(() => {
+    setNewTabPresence((current) => current.live || current.session !== session ? current : { ...current, shown: null });
+  }, [session]);
   useEffect(() => {
     if (panel.open) dismissHover();
     setRowsCovered(windowId, overRows);
   }, [panel.open, overRows, windowId]);
-  if (!panel.open || !activeId) return null;
-  if (panel.newTab || centred) {
-    return card ? <CentredBar windowId={windowId} tabId={activeId} target={panel.newTab} initialText={panel.initialText} card={card} /> : null;
+  if (shownNewTab && (newTab || !panel.open)) {
+    const { target, tabId, initialText, card } = shownNewTab;
+    return <CentredBar key="newTab" windowId={windowId} tabId={tabId} target={target} initialText={initialText} card={card} session={session} closing={!newTab} onClosed={onNewTabClosed} />;
+  }
+  if (!panel.open || !activeId || panel.newTab) return null;
+  if (centred) {
+    return card ? <CentredBar windowId={windowId} tabId={activeId} initialText={panel.initialText} card={card} /> : null;
   }
 
   const room = (left: number, fallback: number) => (windowWidth > 0 ? windowWidth - left - WINDOW_MARGIN : fallback);
@@ -108,7 +129,16 @@ function PanelSurface({ theme, radius, frosted = false }: { theme: Theme; radius
   );
 }
 
-function CentredBar({ windowId, tabId, target, initialText, card }: { windowId: string; tabId: string; target?: NewTabTarget; initialText: string; card: Box }) {
+function CentredBar({ windowId, tabId, target, initialText, card, session, closing = false, onClosed }: {
+  windowId: string;
+  tabId: string;
+  target?: NewTabTarget;
+  initialText: string;
+  card: Box;
+  session?: number;
+  closing?: boolean;
+  onClosed?(): void;
+}) {
   const windowTheme = useTheme();
   const theme = useMemo(() => windowTheme.profileColor === "sandDunes" && !windowTheme.custom
     ? { ...windowTheme, ...windowTheme.palettes.dark, ...sandDunes.commandPanel, powerUpColor: null }
@@ -122,34 +152,40 @@ function CentredBar({ windowId, tabId, target, initialText, card }: { windowId: 
   const onDone = (reason?: BarDismissal) => target ? closeNewTabBar(windowId) : closePanelToHeroBar(windowId, tabId, reason);
   return (
     <ThemeContext.Provider value={theme}>
-      <Grow frame={frame} radius={PANEL_RADIUS} surface={<PanelSurface theme={theme} radius={PANEL_RADIUS} frosted />}>
-        <OutsidePressArea onOutsidePress={target ? (e) => dismissNewTabSearchOnPress(windowId, e.nativeEvent.timestamp) : onCancel}>
-          <Omnibox key={target ? `newTab:${target.kind}` : tabId} variant="panel" floating maxResultsHeight={maxResultsHeight} tabId={tabId} opensTab={target} initialText={initialText} onCancel={onCancel} onDone={onDone} />
+      <Grow frame={frame} radius={PANEL_RADIUS} surface={<PanelSurface theme={theme} radius={PANEL_RADIUS} frosted />} closing={closing} onClosed={onClosed}>
+        <OutsidePressArea onOutsidePress={closing ? undefined : target ? (e) => dismissNewTabSearchOnPress(windowId, e.nativeEvent.timestamp) : onCancel}>
+          <Omnibox key={target ? `newTab:${session}` : tabId} variant="panel" floating maxResultsHeight={maxResultsHeight} tabId={tabId} opensTab={target} initialText={initialText} closing={closing} onCancel={closing ? undefined : onCancel} onDone={closing ? undefined : onDone} />
         </OutsidePressArea>
       </Grow>
     </ThemeContext.Provider>
   );
 }
 
-function Grow({ frame, radius, surface, children }: {
+function Grow({ frame, radius, surface, children, closing = false, onClosed }: {
   frame: { left: number; top: number; width: number };
   radius: number;
   surface: ReactNode;
   children: ReactNode;
+  closing?: boolean;
+  onClosed?(): void;
 }) {
-  const [appear] = useState(() => new Animated.Value(reduceMotion() ? 1 : 0));
+  const reduced = useReducedMotion();
+  const [appear] = useState(() => new Animated.Value(reduced ? 1 : 0));
   useEffect(() => {
-    if (reduceMotion()) {
-      appear.setValue(1);
+    if (reduced) {
+      appear.setValue(closing ? 0 : 1);
+      if (closing) onClosed?.();
       return;
     }
-    const open = Animated.timing(appear, { toValue: 1, ...GROW, useNativeDriver: true });
-    open.start();
-    return () => open.stop();
-  }, [appear]);
+    const animation = Animated.timing(appear, { toValue: closing ? 0 : 1, ...(closing ? SHRINK : GROW), useNativeDriver: true });
+    animation.start(({ finished }) => {
+      if (finished && closing) onClosed?.();
+    });
+    return () => animation.stop();
+  }, [appear, closing, onClosed, reduced]);
   const scale = appear.interpolate({ inputRange: [0, 1], outputRange: [0.975, 1] });
   return (
-    <Animated.View style={{ position: "absolute", ...frame, opacity: appear, transformOrigin: "center top", transform: [{ scale }] }}>
+    <Animated.View pointerEvents={closing ? "none" : "auto"} accessibilityElementsHidden={closing} style={{ position: "absolute", ...frame, opacity: closing && reduced ? 0 : appear, transformOrigin: "center top", transform: [{ scale }] }}>
       {surface}
       <View style={{ overflow: "hidden", borderRadius: radius }}>{children}</View>
     </Animated.View>

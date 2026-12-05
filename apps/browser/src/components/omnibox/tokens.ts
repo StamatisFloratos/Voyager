@@ -1,3 +1,4 @@
+import { Easing } from "react-native";
 import { curve, duration } from "../ui/motion";
 import { concentric, font, radius, space } from "../ui/tokens";
 
@@ -71,6 +72,7 @@ export const SUGGESTION = {
 export const SELECTED_SUGGESTION_ALPHA = { dark: 0.56, light: 0.3 } as const;
 
 export const GROW = { duration: duration.slow, easing: curve.enter } as const;
+export const SHRINK = { duration: GROW.duration, easing: Easing.out(GROW.easing) } as const;
 
 export const SCOPE_PULSE = {
   fill: { dark: 0.28, light: 0.2 },
