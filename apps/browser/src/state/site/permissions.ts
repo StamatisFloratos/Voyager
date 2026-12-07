@@ -14,6 +14,8 @@ import { startDeviceChoosers } from "./deviceChoosers";
 import { originForSecurityDisplay } from "../../lib/url";
 import { permissionGate } from "./permissionGate";
 
+export type { PermissionRequest, PermissionResult };
+
 const queues = new Map<string, PermissionRequest[]>();
 let started = false;
 

@@ -6,11 +6,12 @@ import { CliControlPill } from "./CliControlPill";
 import { NewTabNotice } from "./NewTabNotice";
 import { FindBar } from "../find/FindBar";
 import { POPOVER_MARGIN } from "../ui";
+import { space } from "../ui/tokens";
 import { NO_TOOLBAR, type ToolbarGeometry } from "./geometry";
 import { usePages } from "../../state/tabs/pageState";
 import { startPopoverEscape } from "../../state/tabs/popoverDismiss";
 import { SadTab, StatusBubble } from "./PaneOverlays";
-import { AutofillPrompt, BLOCKED_POPUPS_WIDTH, BlockedPopupsPrompt, EXTERNAL_APP_WIDTH, ExternalAppPrompt, PasswordPrompt, PERMISSION_PROMPT_WIDTH, PermissionPrompt } from "../site/Prompts";
+import { AutofillPrompt, BLOCKED_POPUPS_WIDTH, BlockedPopupsPrompt, EXTERNAL_APP_WIDTH, ExternalAppPrompt, PasswordPrompt, PermissionPrompt } from "../site/Prompts";
 import { SiteControls } from "../site/SiteControls";
 import { SITE_PANEL } from "../site/SiteControlsParts";
 import { ZOOM_POPOVER_WIDTH, ZoomPopover } from "../site/ZoomControls";
@@ -50,6 +51,11 @@ export function PageOverlays({
   const sidebarRight = useSidebarSide(windowId) === "right";
   const anchor: PageAnchor = { toolbar: toolbar ? geometry : null, sidebarRight };
   const at = (surface: PageSurface, surfaceWidth: number) => ({ left: pageSurfaceLeft(anchor, surface, width, surfaceWidth), top: POPOVER_MARGIN });
+  const permissionFrame = (maxWidth: number, placement?: "centred") => {
+    const fitted = Math.min(maxWidth, Math.max(0, width - 2 * POPOVER_MARGIN));
+    if (placement === "centred") return { width: fitted, left: (width - fitted) / 2, top: space.xl };
+    return { ...at("prompt", fitted), width: fitted };
+  };
   useEffect(startPopoverEscape, []);
   return (
     <>
@@ -59,7 +65,7 @@ export function PageOverlays({
       </Animated.View>
       <SadTab tabId={tabId} />
       {cliPill && <CliControlPill style={statusStyle} />}
-      {!newTabShown && <PermissionPrompt tabId={tabId} {...at("prompt", PERMISSION_PROMPT_WIDTH)} />}
+      {!newTabShown && <PermissionPrompt tabId={tabId} frameForWidth={permissionFrame} />}
       <PasswordPrompt tabId={tabId} right={POPOVER_MARGIN} top={POPOVER_MARGIN} />
       <AutofillPrompt tabId={tabId} right={POPOVER_MARGIN} top={POPOVER_MARGIN} />
       <NewTabNotice windowId={windowId} tabId={tabId} right={POPOVER_MARGIN} top={POPOVER_MARGIN} />

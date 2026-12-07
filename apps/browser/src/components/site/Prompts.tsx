@@ -12,12 +12,14 @@ import { dismissPopoverByPress } from "../../state/tabs/popoverDismiss";
 import { useState } from "react";
 import { Image, View } from "react-native";
 import { useTheme } from "../ui/theme";
-import { space } from "../ui/tokens";
+import { lineHeight, space } from "../ui/tokens";
 import { webviews } from "../../state/tabs/webviewHandles";
 import { currentEngineProfile, currentTab } from "../../state/browser/current";
 import { Box, Button, DialogActions, MenuRow, MenuSeparator, PANEL, PanelCloseButton, Popover, POPOVER_WIDTH, Symbol, Text, tracking } from "../ui";
-import { answerPermission, describePermission } from "../../state/site/permissions";
-import { hostOrOrigin } from "../../lib/url";
+import { answerPermission, describePermission, type PermissionRequest, type PermissionResult } from "../../state/site/permissions";
+import { hostOrOrigin, originForSecurityDisplay } from "../../lib/url";
+import { CommandPanelFrame } from "../omnibox/CommandPanelFrame";
+import { GO_BUTTON, GROW } from "../omnibox/tokens";
 import { CheckRow, PromptIcon, usePromptInputGuard, Well } from "./PromptParts";
 
 export function PromptBody({
@@ -61,25 +63,75 @@ export function PromptBody({
 
 const PROMPT_IMAGE = { width: 32, height: 32 } as const;
 
-export const PERMISSION_PROMPT_WIDTH = POPOVER_WIDTH.s;
 export const EXTERNAL_APP_WIDTH = POPOVER_WIDTH.m;
 
-export function PermissionPrompt({ tabId, left, top }: { tabId: string; left: number; top: number }) {
+type PromptFrame = { left: number; top: number; width: number };
+
+export function PermissionPrompt({ tabId, frameForWidth }: { tabId: string; frameForWidth: (maxWidth: number, placement?: "centred") => PromptFrame }) {
   const request = usePage(tabId, (p) => p.permission);
-  const guard = usePromptInputGuard(request?.id);
+  const media = request && describeMediaPermission(request.permissions);
+  const guard = usePromptInputGuard(request?.id, media ? GROW.duration : undefined);
   if (!request) return null;
+  const answer = guard((result: PermissionResult) => answerPermission(tabId, request.id, result));
+  if (media) {
+    return <MediaPermissionPrompt key={request.id} {...media} site={originForSecurityDisplay(request.origin)} frame={frameForWidth(POPOVER_WIDTH.m, "centred")} answer={answer} />;
+  }
   const { icons, question } = describePermission(request);
   return (
-    <Popover key={request.id} width={PERMISSION_PROMPT_WIDTH} top={top} left={left} modal={false}>
+    <Popover key={request.id} {...frameForWidth(POPOVER_WIDTH.s)} modal={false}>
       <View>
         <PromptBody icons={icons} title={question} message="Click the lock to change this any time">
-          <Button variant="pill" title="Don't Allow" onPress={guard(() => answerPermission(tabId, request.id, "deny"))} />
-          <Button variant="pill" title="Allow" primary onPress={guard(() => answerPermission(tabId, request.id, "accept"))} />
+          <Button variant="pill" title="Don't Allow" onPress={() => answer("deny")} />
+          <Button variant="pill" title="Allow" primary onPress={() => answer("accept")} />
         </PromptBody>
-        <PanelCloseButton onPress={guard(() => answerPermission(tabId, request.id, "dismiss"))} />
+        <PanelCloseButton onPress={() => answer("dismiss")} />
       </View>
     </Popover>
   );
+}
+
+function describeMediaPermission(permissions: PermissionRequest["permissions"]) {
+  if (!permissions.length || !permissions.every((kind) => kind === "camera" || kind === "microphone" || kind === "cameraPanTiltZoom")) return null;
+  const microphone = permissions.includes("microphone");
+  if (permissions.includes("cameraPanTiltZoom")) {
+    return { icon: "video", title: microphone ? "Allow microphone and camera pan, tilt and zoom?" : "Allow camera pan, tilt and zoom?" };
+  }
+  if (permissions.includes("camera")) return { icon: "video", title: microphone ? "Allow camera and microphone?" : "Allow camera?" };
+  return { icon: "mic", title: "Allow microphone?" };
+}
+
+function MediaPermissionPrompt({ icon, title, site, frame, answer }: {
+  icon: string;
+  title: string;
+  site: string;
+  frame: PromptFrame;
+  answer: (result: PermissionResult) => void;
+}) {
+  return (
+    <CommandPanelFrame frame={frame} floating>
+      <View style={{ paddingHorizontal: space.l, paddingVertical: space.l, gap: space.l }} keyDownEvents={[{ key: "Escape" }]} onKeyDown={(e) => e.nativeEvent.key === "Escape" && answer("dismiss")}>
+        <View style={{ gap: space.s }}>
+          <MediaPermissionIcon icon={icon} />
+          <View style={{ gap: space.xs }}>
+            <Text accessibilityRole="header" size="title" weight="medium" style={{ textAlign: "center", lineHeight: lineHeight.title }}>{title}</Text>
+            <View tooltip={site}>
+              <Text accessibilityLabel={site} size="small" tone="textTab" lines={1} ellipsizeMode="middle" style={{ textAlign: "center" }}>{site}</Text>
+            </View>
+          </View>
+        </View>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.m }}>
+          <Button variant="pill" tone="chip" height={GO_BUTTON.height} title="Block" onPress={() => answer("deny")} />
+          <Button variant="pill" tone="chip" height={GO_BUTTON.height} title="Allow" primary onPress={() => answer("accept")} />
+        </View>
+        <PanelCloseButton onPress={() => answer("dismiss")} />
+      </View>
+    </CommandPanelFrame>
+  );
+}
+
+function MediaPermissionIcon({ icon }: { icon: string }) {
+  const theme = useTheme();
+  return <Symbol name={icon} size={space.xxl} color={theme.textPrimary} style={{ width: space.xxxl, height: space.xxxl, alignSelf: "center" }} />;
 }
 
 export const BLOCKED_POPUPS_WIDTH = POPOVER_WIDTH.l;

@@ -35,13 +35,13 @@ export function CheckRow({ value, onChange, label }: { value: boolean; onChange:
 
 export const PROMPT_INPUT_DELAY_MS = 500;
 
-export function usePromptInputGuard(promptKey: string | number | null | undefined) {
+export function usePromptInputGuard(promptKey: string | number | null | undefined, entranceDuration: number = duration.base) {
   const visibleAt = useRef(Number.POSITIVE_INFINITY);
   const lastInputAt = useRef(0);
   useLayoutEffect(() => {
     watchWindowActivation();
-    visibleAt.current = promptKey == null ? Number.POSITIVE_INFINITY : Date.now() + duration.base;
-  }, [promptKey]);
+    visibleAt.current = promptKey == null ? Number.POSITIVE_INFINITY : Date.now() + entranceDuration;
+  }, [promptKey, entranceDuration]);
   return useCallback(
     <A extends unknown[]>(action: (...args: A) => void) =>
       (...args: A) => {

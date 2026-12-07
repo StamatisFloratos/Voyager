@@ -1,4 +1,5 @@
 import { appUrlOrigin, breadcrumb, displayHost, hostOf, urlForDisplay } from "@voyager/core";
+import { hostWithPort, originOf, urlParts } from "./urlParts";
 
 export const withoutFragment = (url: string) => url.replace(/#.*$/, "");
 
@@ -31,11 +32,7 @@ function decodedOr(s: string) {
 export const hostOrOrigin = (origin: string) => hostOf(origin) || origin;
 
 export function originForSecurityDisplay(origin: string): string {
-  try {
-    const url = new URL(origin);
-    if (!url.host) return origin;
-    return url.protocol === "https:" ? url.host : `${url.protocol}//${url.host}`;
-  } catch {
-    return origin;
-  }
+  const parts = urlParts(origin);
+  if (!parts?.host) return origin;
+  return parts.scheme === "https" ? hostWithPort(parts) : originOf(parts);
 }

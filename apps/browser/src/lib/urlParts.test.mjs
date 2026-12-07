@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { test } from "node:test";
 const { formatUrl, urlParts, webUrl } = await import("./urlParts.ts");
+const { originForSecurityDisplay } = await import("./url.ts");
 const { matchesUrl, parseMatchPattern } = await import("./matchPattern.ts");
 const { applyTemplate, safeRewriteTarget, sameOrigin } = await import("../state/automation/hookPolicy.ts");
 const { providerRows } = await import("../state/automation/omniboxHooks.ts");
@@ -58,6 +59,13 @@ test("with React Native's URL as the global, rewrites, omnibox rows and matching
     assert.equal(matchesUrl(spec, "https://example.com/zed"), true);
     assert.equal(matchesUrl(parseMatchPattern("https://*.Example.com/*"), "https://A.example.com/x"), true);
     assert.equal(sameOrigin("https://a.example/x", "https://A.example/y"), true);
+  });
+});
+
+test("permission labels preserve the requesting host and port with React Native's URL", async () => {
+  await withAppUrl(() => {
+    assert.equal(originForSecurityDisplay("https://meet.xn--bcher-kva.example:8443/room?invite=code"), "meet.xn--bcher-kva.example:8443");
+    assert.equal(originForSecurityDisplay("http://[::1]:8080/room"), "http://[::1]:8080");
   });
 });
 

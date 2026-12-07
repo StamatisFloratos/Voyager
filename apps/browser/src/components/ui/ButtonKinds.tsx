@@ -106,7 +106,7 @@ export function CloseButtonView(props: CloseProps) {
   if (look === "panel")
     return (
       <View {...hoverProps} style={style} tooltip={tooltip}>
-        <Pressable onPress={onPress}>
+        <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label ?? tooltip}>
           <View style={{ width: PANEL_CLOSE_BOX, height: PANEL_CLOSE_BOX, borderRadius: radii.control, alignItems: "center", justifyContent: "center", backgroundColor: hovered ? theme.toolbarHover : undefined }}>
             <Symbol name="xmark" size={9} weight="semibold" color={theme.textSecondary} style={{ width: 14, height: 14 }} />
           </View>
