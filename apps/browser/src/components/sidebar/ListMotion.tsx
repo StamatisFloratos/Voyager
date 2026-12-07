@@ -28,7 +28,9 @@ type Slide = { value: Animated.Value; from: number; at: number; until: number; l
 type Ghost = { key: string; anchor: string | null; y: number; snapshot: EntrySnapshot; opacity: Animated.Value; until: number };
 type Snapshot = ListSnapshot;
 type Move = { key: string; from: number };
-type Plan = { moves: Move[]; ghosts: Ghost[]; clipped: string[]; below: number };
+type MotionPlan = { moves: Move[]; ghosts: Ghost[]; below: number };
+type Plan = MotionPlan & { clipped: string[] };
+type RowMotionFrame = Move & { bottom: number; restarts: boolean };
 type Offsets = { at: Map<string, number>; end: number };
 type Height = (s: BrowserState, entry: string) => number;
 type Planner = (before: Snapshot, after: Snapshot, slides: Map<string, Slide>, ghosts: Ghost[], t: number) => Plan | null;
@@ -78,7 +80,7 @@ function prefixHeight(s: BrowserState, entries: string[], count: number, height:
 }
 
 function shiftAt(slide: Slide | undefined, t: number): number {
-  if (!slide) return 0;
+  if (!slide || slide.landed) return 0;
   const p = Math.min(1, Math.max(0, (t - slide.at) / (SLIDE_MS * devScale())));
   return slide.from * (1 - SLIDE_EASING(p));
 }
@@ -101,15 +103,41 @@ type Diff = {
 
 function buildPlan({ before, after, old, next, removed, added, slides, ghosts, t, tail, snapshot, clipAfter, start }: Diff): Plan | null {
   const kept = new Set(after.list.slice(start));
-  const had = new Set(before.list.slice(start));
+  const openings = new Set([...added, ...clipAfter]);
   const moves: Move[] = [];
+  const clipped = new Set<string>();
+  let openingEnd = -Infinity;
+  const prefix = start > 0 ? after.list[start - 1] : undefined;
+  const first = after.list[start];
+  let previous: RowMotionFrame | null = prefix === undefined ? null : {
+    key: prefix,
+    from: shiftAt(slides.get(prefix), t),
+    bottom: (first === undefined ? next.end : next.at.get(first)!) - GAP,
+    restarts: false,
+  };
+  const move = (key: string, top: number, bottom: number, delta: number) => {
+    const from = shiftAt(slides.get(key), t) + delta;
+    const restarts = delta !== 0;
+    if (restarts) moves.push({ key, from });
+    if (top + from < openingEnd) clipped.add(key);
+    if (previous) {
+      const reach = previous.restarts === restarts ? previous.from - from : Math.max(0, previous.from) - Math.min(0, from);
+      if (reach > top - previous.bottom) {
+        if (previous.from > 0) clipped.add(previous.key);
+        if (from < 0) clipped.add(key);
+      }
+    }
+    previous = { key, from, bottom, restarts };
+  };
   for (let i = start; i < after.list.length; i++) {
     const e = after.list[i]!;
-    if (!had.has(e) || !next.at.has(e)) continue;
-    const delta = old.at.get(e)! - next.at.get(e)!;
-    if (delta) moves.push({ key: e, from: shiftAt(slides.get(e), t) + delta });
+    const top = next.at.get(e)!;
+    const following = after.list[i + 1];
+    const nextTop = following === undefined ? next.end : next.at.get(following)!;
+    move(e, top, nextTop - GAP, (old.at.get(e) ?? top) - top);
+    if (openings.has(e)) openingEnd = nextTop;
   }
-  if (tail && old.end !== next.end) moves.push({ key: TAIL, from: shiftAt(slides.get(TAIL), t) + old.end - next.end });
+  if (tail) move(TAIL, next.end, next.end, old.end - next.end);
   const anchorAfter = (entry: string): string | null => {
     for (let i = before.list.indexOf(entry, start) + 1; i < before.list.length; i++) if (kept.has(before.list[i]!)) return before.list[i]!;
     return null;
@@ -122,21 +150,15 @@ function buildPlan({ before, after, old, next, removed, added, slides, ghosts, t
     const y = old.at.get(e)! + shiftAt(slides.get(e), t);
     return [{ key: `ghost:${++ghostIds}`, anchor: anchorAfter(e), y, snapshot: shot, opacity: new Animated.Value(1), until: 0 }];
   });
-  if (!moves.length) return born.length ? { moves, ghosts: born, clipped: [], below: 0 } : null;
-  const fresh = new Set(added);
-  const clipped = [...added, ...clipAfter].flatMap((e) => {
-    const following = after.list[after.list.indexOf(e) + 1];
-    return following === undefined ? (tail ? [TAIL] : []) : fresh.has(following) ? [] : [following];
-  });
-  return { moves, ghosts: born, clipped, below: 0 };
+  if (!moves.length && !born.length && !clipped.size) return null;
+  return { moves, ghosts: born, clipped: [...clipped], below: 0 };
 }
 
-function mergePlans(first: Plan, then: Plan): Plan {
+function mergePlans(first: MotionPlan, then: MotionPlan): MotionPlan {
   const later = new Set(then.moves.map((m) => m.key));
   return {
     moves: [...first.moves.filter((m) => !later.has(m.key)), ...then.moves],
     ghosts: [...first.ghosts, ...then.ghosts],
-    clipped: [...new Set([...first.clipped, ...then.clipped])],
     below: first.below + then.below,
   };
 }
@@ -205,18 +227,18 @@ function useMotion({ devKey, entries, from, planner, height, enabled, nativeTail
   };
   const ghosts = useRef<Ghost[]>([]);
   const seen = useRef(entries);
-  const latest = useRef(entries);
-  latest.current = entries;
-  const queued = useRef<Plan | null>(null);
-  const clipping = useRef<object | null>(null);
+  const latest = useRef({ entries, height });
+  latest.current = { entries, height };
+  const queued = useRef<MotionPlan | null>(null);
   const [, rerender] = useState(0);
   if (enabled) devRegister("sidebarMotion", devKey, { slides, ghosts, clipped });
 
   const now = Date.now();
-  for (const slide of slides.values()) {
+  for (const [key, slide] of slides) {
     if (slide.until && now >= slide.until) {
       slide.until = 0;
       if (!slide.landed) slide.value.setValue(0);
+      clipped.delete(key);
     }
   }
   if (ghosts.current.some((g) => g.until && now >= g.until)) ghosts.current = ghosts.current.filter((g) => !g.until || now < g.until);
@@ -227,8 +249,7 @@ function useMotion({ devKey, entries, from, planner, height, enabled, nativeTail
     const pending = queued.current;
     const next = pending ? mergePlans(pending, plan) : plan;
     if (pending) noteSidebarMotionMerge();
-    clipped.clear();
-    for (const key of next.clipped) clipped.add(key);
+    for (const key of plan.clipped) clipped.add(key);
     queued.current = next;
   };
 
@@ -247,43 +268,42 @@ function useMotion({ devKey, entries, from, planner, height, enabled, nativeTail
   }
 
   const slideBelow = useRef((entry: string, delta: number) => {
-    const list = latest.current;
+    const { entries: list, height: rowHeight } = latest.current;
     const i = list.indexOf(entry);
     if (i < 0) return;
     const t = Date.now();
-    const keys = [...list.slice(i + 1), TAIL];
-    prepare({ moves: keys.map((key) => ({ key, from: shiftAt(slides.get(key), t) + delta })), ghosts: [], clipped: [list[i + 1] ?? TAIL], below: 0 }, t);
+    let top = 0;
+    const covered: string[] = [];
+    const moves = [...list.slice(i + 1), TAIL].map((key) => {
+      const from = shiftAt(slides.get(key), t) + delta;
+      if (top + from < 0) covered.push(key);
+      if (key !== TAIL) top += rowHeight(key) + GAP;
+      return { key, from };
+    });
+    prepare({ moves, ghosts: [], clipped: covered, below: 0 }, t);
     rerender((n) => n + 1);
   }).current;
 
   useLayoutEffect(() => {
     const plan = queued.current;
-    if (!plan) return;
+    if (!plan) {
+      announce();
+      return;
+    }
     queued.current = null;
     const at = Date.now();
     const slideMs = SLIDE_MS * devScale();
-    const token = plan.clipped.length ? {} : null;
-    clipping.current = token;
-    for (const [i, m] of plan.moves.entries()) {
-      const slide = slides.get(m.key);
-      if (!slide) continue;
-      slide.value.setValue(m.from);
-      slide.from = m.from;
-      slide.at = at;
-      slide.until = at + slideMs + FRAME_SLACK_MS;
-      slide.landed = false;
-      const timing = Animated.timing(slide.value, { toValue: 0, duration: slideMs, easing: SLIDE_EASING, useNativeDriver: nativeTail || m.key !== TAIL });
-      const clips = i === 0 && token;
+    for (const { key, from } of plan.moves) {
+      const value = slides.get(key)?.value;
+      if (!value) continue;
+      const slide: Slide = { value, from, at, until: at + slideMs + FRAME_SLACK_MS, landed: false };
+      slides.set(key, slide);
+      value.setValue(from);
+      const timing = Animated.timing(value, { toValue: 0, duration: slideMs, easing: SLIDE_EASING, useNativeDriver: nativeTail || key !== TAIL });
       timing.start(({ finished }) => {
-        if (!finished) return;
+        if (!finished || slides.get(key) !== slide) return;
         slide.landed = true;
-        if (!clips) return;
-        queueMicrotask(() => {
-          if (clipping.current !== token) return;
-          clipping.current = null;
-          clipped.clear();
-          announce();
-        });
+        if (clipped.delete(key)) queueMicrotask(announce);
       });
     }
     for (const g of plan.ghosts) {
